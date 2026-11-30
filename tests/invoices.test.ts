@@ -2,9 +2,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { Prisma, type Company } from "@prisma/client";
 import { getOrIssueInvoice, invoiceSnapshot } from "@/lib/invoices/service";
 
-const { auth, db, tx } = vi.hoisted(() => {
-  const tx = { $queryRaw: vi.fn(), booking: { findFirst: vi.fn(), findFirstOrThrow: vi.fn() }, payment: { findUnique: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, invoiceCounter: { upsert: vi.fn() }, invoice: { create: vi.fn() }, invoiceXml: { create: vi.fn() } };
-  return { auth: vi.fn(), tx, db: { $transaction: vi.fn(), user: { findUnique: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() } } };
+const { auth, db, tx, counter } = vi.hoisted(() => {
+  const counter = vi.fn();
+  const tx = { $queryRaw: vi.fn(), booking: { findFirst: vi.fn(), findFirstOrThrow: vi.fn() }, payment: { findUnique: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, invoice: { create: vi.fn() }, invoiceXml: { create: vi.fn() } };
+  return { auth: vi.fn(), tx, counter, db: { $transaction: vi.fn(), user: { findUnique: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() } } };
 });
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ auth }));
@@ -29,14 +30,16 @@ beforeEach(() => {
   tx.booking.findFirstOrThrow.mockResolvedValue(booking());
   tx.company.findUniqueOrThrow.mockResolvedValue(issuer);
   tx.payment.findUnique.mockResolvedValue(booking().payment);
-  tx.invoiceCounter.upsert.mockResolvedValue({ lastNumber: 1 });
+  counter.mockResolvedValue({ lastNumber: 1 });
+  tx.$queryRaw.mockImplementation(async (parts, ...values) => parts.join("").includes('INSERT INTO "InvoiceCounter"') ? [await counter(...values)] : []);
   tx.invoice.create.mockImplementation(async ({ data }) => ({ ...data, id: "invoice", createdAt: data.issuedAt }));
   tx.invoiceXml.create.mockImplementation(async ({ data }) => ({ ...data, createdAt: new Date() }));
 });
 it.each(["COMPANY_USER", "COMPANY_ADMIN"])("issues for authorized %s using the company scope", async role => {
   db.companyMembership.findUnique.mockResolvedValue({ role, status: "ACTIVE" });
   const result = await getOrIssueInvoice("demo", "booking");
-  expect(result.invoiceNumber).toBe("RE-17-1");
+  expect(result.invoiceNumber).toBe(`RE-EP-${new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Europe/Berlin" }).format(result.issuedAt)}-000001`);
+  expect(counter).toHaveBeenCalledWith("company", result.invoiceYear);
   expect(tx.booking.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "booking", event: { companyId: "company" } } }));
   expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted" });
   expect(result).toMatchObject({ grossMinor: 11900, netMinor: 10000, taxMinor: 1900, discountAmountMinor: 3100, voucherAmountMinor: 5000, unitPriceMinor: 10000, stripePaidMinor: 11900 });
@@ -54,12 +57,12 @@ it.each([null, { user: { id: "actor" } }])("rejects unauthenticated or suspended
 it("rejects a booking outside the authorized company", async () => {
   tx.booking.findFirst.mockResolvedValue(null);
   await expect(getOrIssueInvoice("demo", "booking")).rejects.toThrow("nicht gefunden");
-  expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+  expect(counter).not.toHaveBeenCalled();
 });
 it("rechecks the locked payment instead of trusting the initial read", async () => {
   tx.payment.findUnique.mockResolvedValue({ ...booking().payment, status: "REFUNDED" });
   await expect(getOrIssueInvoice("demo", "booking")).rejects.toThrow("abgeschlossene Zahlung");
-  expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+  expect(counter).not.toHaveBeenCalled();
 });
 it("reuses an issued snapshot even after live data or payment status changes", async () => {
   const row = booking(); row.status = "CANCELLED"; row.price = null;
@@ -68,7 +71,7 @@ it("reuses an issued snapshot even after live data or payment status changes", a
   expect(await getOrIssueInvoice("demo", "booking")).toEqual(row.invoice);
   expect(tx.company.findUniqueOrThrow).not.toHaveBeenCalled();
   expect(tx.booking.findFirstOrThrow).not.toHaveBeenCalled();
-  expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+  expect(counter).not.toHaveBeenCalled();
 });
 it("serializes simultaneous clicks before allocating a number", async () => {
   // Model the PostgreSQL Booking row lock at the query boundary, not at $transaction.
@@ -80,10 +83,11 @@ it("serializes simultaneous clicks before allocating a number", async () => {
     if (parts.join("").includes('FROM "Booking"')) {
       if (++locks === 1) firstLocked.resolve(); else await unlocked;
     }
+    if (parts.join("").includes('INSERT INTO "InvoiceCounter"')) return [await counter()];
     return [];
   });
   tx.booking.findFirst.mockImplementation(async () => ({ ...booking(), invoice: stored }));
-  tx.invoiceCounter.upsert.mockImplementation(async () => ({ lastNumber: ++allocated }));
+  counter.mockImplementation(async () => ({ lastNumber: ++allocated }));
   tx.invoice.create.mockImplementation(async ({ data }) => { stored = { ...data, id: "only" }; return stored; });
   tx.invoiceXml.create.mockImplementation(async ({ data }) => {
     const xml = { ...data, createdAt: new Date() };
@@ -102,7 +106,7 @@ it("serializes simultaneous clicks before allocating a number", async () => {
 it("requires a real issuer VAT identifier for new MINIMUM documents before allocating a number", async () => {
   tx.company.findUniqueOrThrow.mockResolvedValue({ ...issuer, vatId: null });
   await expect(getOrIssueInvoice("demo", "booking")).rejects.toThrow("USt-IdNr.");
-  expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+  expect(counter).not.toHaveBeenCalled();
 });
 it("supports a confirmed free booking without Payment", () => {
   const row = booking(); row.payment = null;
@@ -130,7 +134,7 @@ it.each([
   tx.booking.findFirstOrThrow.mockResolvedValue(row);
   tx.payment.findUnique.mockResolvedValue(row.payment);
   await expect(getOrIssueInvoice("demo", "booking")).rejects.toThrow();
-  expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+  expect(counter).not.toHaveBeenCalled();
 });
 it("accepts 250 EUR exactly and blocks 250.01 for the whole booking", () => {
   const row = booking();

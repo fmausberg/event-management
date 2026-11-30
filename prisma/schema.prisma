@@ -384,7 +384,7 @@ model AuthRateLimit {
 
 model Company {
   invoices Invoice[]
-  invoiceCounter InvoiceCounter?
+  invoiceCounters InvoiceCounter[]
 
   taxRules CompanyTaxRule[]
 
@@ -2527,9 +2527,11 @@ enum InvoiceStatus {
 
 // Counter changes and invoice insertion always share one transaction.
 model InvoiceCounter {
-  companyId String @id
+  companyId String
+  invoiceYear Int
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lastNumber Int
+  @@id([companyId, invoiceYear])
 }
 
 // Issued snapshots are append-only, including DELETE and TRUNCATE protection in SQL.
@@ -2538,6 +2540,7 @@ model Invoice {
   companyId String
   bookingId String @unique
   invoiceNumber String
+  invoiceYear Int
   sequenceNumber Int
   status InvoiceStatus @default(ISSUED)
   issuedAt DateTime
@@ -2581,7 +2584,7 @@ model Invoice {
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@unique([companyId, invoiceNumber])
-  @@unique([companyId, sequenceNumber])
+  @@unique([companyId, invoiceYear, sequenceNumber])
 }
 
 // Original attachment bytes (UTF-8), never regenerated or overwritten on download.

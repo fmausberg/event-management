@@ -1,7 +1,7 @@
 import { Prisma, type Invoice } from "@prisma/client";
 
 export const snapshot = {
-  id: "internal", companyId: "company", bookingId: "booking", invoiceNumber: "RE-17-1", sequenceNumber: 1,
+  id: "internal", companyId: "company", bookingId: "booking", invoiceNumber: "RE-17-1", invoiceYear: 2026, sequenceNumber: 1,
   status: "ISSUED", issuedAt: new Date("2026-11-30T12:00Z"), createdAt: new Date("2026-11-30T12:00Z"),
   issuerName: "Müller & Söhne", issuerAddressLine1: "Straße 1", issuerAddressLine2: null, issuerPostalCode: "10115", issuerCity: "Berlin", issuerCountryCode: "DE", issuerTaxNumber: null, issuerVatId: null, issuerIsSmallBusiness: false,
   customerName: "Jörg", eventName: "Yoga", serviceDescription: "Eventticket / Teilnahme: Yoga", serviceBeginsAt: new Date("2026-12-01T12:00Z"), serviceEndsAt: null,

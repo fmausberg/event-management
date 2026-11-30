@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/db/prisma";
 import { companyBillingSchema } from "@/lib/companies/billing";
 import { isCountryCode } from "@/lib/taxes/countries";
 import { generateInvoiceXml, validateInvoiceXml, hasZugferdSellerId, type InvoiceDocument } from "./xml";
+import { formatInvoiceNumber, invoiceYear } from "./number";
 
 export class InvoiceError extends Error {}
 type Source = Booking & { price: BookingPrice | null; payment: Payment | null; event: Event & { venue: Venue | null } };
@@ -81,9 +82,12 @@ export async function getOrIssueInvoice(slug: string, bookingId: string) {
     const issuer = await tx.company.findUniqueOrThrow({ where: { id: company.id } });
     const snapshot = invoiceSnapshot({ ...booking, payment }, issuer);
     if (!hasZugferdSellerId(snapshot.issuerVatId)) throw new InvoiceError("Für ZUGFeRD MINIMUM fehlt eine USt-IdNr. mit gültigem Länderpräfix beim Aussteller. Ein Company Admin muss das vorhandene Feld USt-IdNr. in den Company-Einstellungen prüfen. Eine Steuernummer allein genügt diesem Profil nicht.");
-    // PostgreSQL atomic upsert takes the per-company row lock; rollback restores the number.
-    const counter = await tx.invoiceCounter.upsert({ where: { companyId: company.id }, create: { companyId: company.id, lastNumber: 1 }, update: { lastNumber: { increment: 1 } } });
-    const invoice = await tx.invoice.create({ data: { ...snapshot, companyId: company.id, bookingId, invoiceNumber: `RE-${issuer.number}-${counter.lastNumber}`, sequenceNumber: counter.lastNumber, issuedAt: new Date(), status: "ISSUED" } });
+    const issuedAt = new Date();
+    const year = invoiceYear(issuedAt);
+    // Explicit PostgreSQL upsert locks exactly this company's calendar-year counter.
+    // A new year starts at 1; a rollback restores the counter with the invoice.
+    const [counter] = await tx.$queryRaw<{ lastNumber: number }[]>`INSERT INTO "InvoiceCounter" ("companyId", "invoiceYear", "lastNumber") VALUES (${company.id}, ${year}, 1) ON CONFLICT ("companyId", "invoiceYear") DO UPDATE SET "lastNumber" = "InvoiceCounter"."lastNumber" + 1 RETURNING "lastNumber"`;
+    const invoice = await tx.invoice.create({ data: { ...snapshot, companyId: company.id, bookingId, invoiceYear: year, invoiceNumber: formatInvoiceNumber(issuedAt, counter.lastNumber), sequenceNumber: counter.lastNumber, issuedAt, status: "ISSUED" } });
     return withXml(invoice);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

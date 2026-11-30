@@ -35,5 +35,21 @@ it("enforces invoice uniqueness, atomic counter rollback and UPDATE/DELETE/TRUNC
     await db.query('INSERT INTO "InvoiceXml" ("invoiceId", content, sha256, profile, "formatVersion") VALUES ($1,$2,$3,$4,$5)', ["invoice", "<original/>", "a".repeat(64), "MINIMUM", "ZUGFeRD 2.5.2 / Factur-X 1.09.2"]);
     for (const sql of [`UPDATE "InvoiceXml" SET content = '<changed/>'`, `DELETE FROM "InvoiceXml"`, `TRUNCATE "InvoiceXml"`])
       await expect(db.exec(sql)).rejects.toThrow("append-only");
+    await db.exec(readFileSync("prisma/migrations/20261130160000_invoice_annual_counters/migration.sql", "utf8"));
+    const previous = (await db.query<Record<string, unknown>>('SELECT * FROM "Invoice"')).rows[0];
+    expect(previous).toMatchObject({ invoiceYear: 2026, invoiceNumber: "RE-17-1", sequenceNumber: 1 });
+    expect((await db.query('SELECT * FROM "InvoiceCounter"')).rows).toEqual([{ companyId: "company", invoiceYear: 2026, lastNumber: 1 }]);
+    const allocate = async (companyId: string, year: number) => (await db.query<{ lastNumber: number }>(
+      'INSERT INTO "InvoiceCounter" ("companyId", "invoiceYear", "lastNumber") VALUES ($1, $2, 1) ON CONFLICT ("companyId", "invoiceYear") DO UPDATE SET "lastNumber" = "InvoiceCounter"."lastNumber" + 1 RETURNING "lastNumber"', [companyId, year],
+    )).rows[0].lastNumber;
+    expect(await allocate("company", 2026)).toBe(2);
+    expect(await allocate("company", 2027)).toBe(1);
+    expect(await allocate("company", 2027)).toBe(2);
+    await db.exec(`INSERT INTO "Company" VALUES ('other');`);
+    expect(await allocate("other", 2027)).toBe(1);
+    const nextYear = { ...previous, id: "next-year", bookingId: "second", invoiceNumber: "RE-EP-2027-000001", invoiceYear: 2027, issuedAt: new Date("2026-12-31T23:00:00Z") };
+    const keys = Object.keys(nextYear);
+    await db.query(`INSERT INTO "Invoice" (${keys.map(key => `"${key}"`).join(",")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(",")})`, Object.values(nextYear));
+    expect((await db.query('SELECT * FROM "Invoice"')).rows).toHaveLength(2);
   } finally { await db.close(); }
 }, 30000);

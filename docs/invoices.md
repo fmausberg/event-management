@@ -36,20 +36,25 @@ oder Stammdaten herunterladbar. Es gibt keinen Entwurf und keinen ungenutzten VO
 
 ## Nummern und Unveränderlichkeit
 
-Format ab Version 1: `RE-<Company.number>-<laufende Nummer>`, beispielsweise `RE-17-1`.
-Die positive Ganzzahl beginnt je Company bei 1, ohne Jahreswechsel oder jährlichen
-Reset und ohne Auffüllnullen. Bestehende Nummern werden niemals neu formatiert.
+Format für neu ausgestellte Rechnungen: `RE-EP-<Ausstellungsjahr>-<laufende Nummer>`,
+beispielsweise `RE-EP-2026-000001`. Das Jahr entspricht dem Ausstellungszeitpunkt in
+Europe/Berlin. Die laufende Nummer wird auf mindestens sechs Stellen mit Nullen
+aufgefüllt; höhere Nummern werden nicht abgeschnitten. Der bestehende Zähler beginnt
+je Company und Kalenderjahr bei 1. Mit dem neuen Jahr beginnt automatisch ein neuer
+Zähler bei `000001`; maßgeblich ist Europe/Berlin. Bereits ausgestellte
+Nummern (einschließlich des früheren Formats `RE-17-1`) bleiben unverändert.
 
 Die READ COMMITTED-Transaktion sperrt zuerst die Booking-Zeile (`FOR UPDATE`).
 Erst danach wird nach einer bestehenden Rechnung gesucht. Ein zweiter gleichzeitiger
 Request für dieselbe Booking wartet und erhält anschließend dieselbe Invoice, ohne
 den Zähler zu verändern. Für neue Rechnungen wird zusätzlich ein vorhandenes Payment
-gesperrt und erneut gelesen. Der einfache Prisma-Upsert auf dem einzigen Primärschlüssel
-`InvoiceCounter.companyId` verwendet den nativen PostgreSQL-Upsert und erhöht den
-Zähler atomar. Unterschiedliche Buchungen derselben Company serialisieren damit die
+gesperrt und erneut gelesen. Ein expliziter PostgreSQL-Upsert auf dem zusammengesetzten
+Primärschlüssel [companyId, invoiceYear] erhöht den passenden Jahreszähler atomar.
+Unterschiedliche Buchungen derselben Company und desselben Jahres serialisieren damit die
 Nummernvergabe. Zähler und Invoice werden in derselben Transaktion geschrieben;
 ein Rollback verbraucht keine Nummer. Unique-Constraints schützen bookingId,
-[companyId, invoiceNumber] und zusätzlich [companyId, sequenceNumber].
+[companyId, invoiceNumber] und zusätzlich [companyId, invoiceYear, sequenceNumber].
+Ein SQL-CHECK bindet invoiceYear an issuedAt in Europe/Berlin.
 
 Invoice enthält explizite Aussteller-, Kundenname-, Leistungs-, Orts-, Preis-,
 Gutschein- und Steuersnapshots. Eine Kundenadresse und Kunden-E-Mail werden nicht
@@ -142,6 +147,12 @@ Keine PDF-Dateien oder PDF-Blobs werden dauerhaft gespeichert. Nur der XML-Text 
 zusätzlich zum Rechnungssnapshot persistiert. Der Browser hält einen temporären Blob.
 
 ## Migration und Deployment
+
+`20261130160000_invoice_annual_counters` ergänzt das Ausstellungsjahr und stellt die
+Zähler auf Company und Jahr um. Bestehende Rechnungsnummern und XML bleiben unverändert.
+Vorhandene Jahreszähler werden mit der höchsten bereits vergebenen Sequenznummer des
+jeweiligen Jahres initialisiert. Die Migration ergänzt das abgeleitete Jahr ohne
+UPDATE an ausgestellten Rechnungen und ohne deren Unveränderlichkeitstrigger aufzuheben.
 
 Die vorhandenen Migrationen bleiben erhalten. Die neue Migration
 `prisma/migrations/20261130150000_invoice_xml/migration.sql` legt InvoiceXml samt
