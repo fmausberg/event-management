@@ -2542,7 +2542,7 @@ model Invoice {
   status InvoiceStatus @default(ISSUED)
   issuedAt DateTime
   createdAt DateTime @default(now())
-  rendererVersion Int
+  xml InvoiceXml?
   issuerName String
   issuerAddressLine1 String
   issuerPostalCode String
@@ -2582,4 +2582,15 @@ model Invoice {
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@unique([companyId, invoiceNumber])
   @@unique([companyId, sequenceNumber])
+}
+
+// Original attachment bytes (UTF-8), never regenerated or overwritten on download.
+model InvoiceXml {
+  invoiceId String @id
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  content String @db.Text
+  sha256 String
+  profile String
+  formatVersion String
+  createdAt DateTime @default(now())
 }

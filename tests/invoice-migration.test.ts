@@ -30,5 +30,10 @@ it("enforces invoice uniqueness, atomic counter rollback and UPDATE/DELETE/TRUNC
     await db.exec(`BEGIN; UPDATE "InvoiceCounter" SET "lastNumber" = "lastNumber" + 1; ROLLBACK;`);
     expect((await db.query<{ lastNumber: number }>('SELECT "lastNumber" FROM "InvoiceCounter"')).rows[0].lastNumber).toBe(1);
     expect((await db.query('SELECT * FROM "Invoice"')).rows).toHaveLength(1);
+    await db.exec(readFileSync("prisma/migrations/20261130150000_invoice_xml/migration.sql", "utf8"));
+    expect((await db.query('SELECT * FROM "Invoice"')).rows[0]).not.toHaveProperty("rendererVersion");
+    await db.query('INSERT INTO "InvoiceXml" ("invoiceId", content, sha256, profile, "formatVersion") VALUES ($1,$2,$3,$4,$5)', ["invoice", "<original/>", "a".repeat(64), "MINIMUM", "ZUGFeRD 2.5.2 / Factur-X 1.09.2"]);
+    for (const sql of [`UPDATE "InvoiceXml" SET content = '<changed/>'`, `DELETE FROM "InvoiceXml"`, `TRUNCATE "InvoiceXml"`])
+      await expect(db.exec(sql)).rejects.toThrow("append-only");
   } finally { await db.close(); }
 }, 30000);

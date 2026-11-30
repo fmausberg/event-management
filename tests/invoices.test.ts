@@ -3,14 +3,14 @@ import { Prisma, type Company } from "@prisma/client";
 import { getOrIssueInvoice, invoiceSnapshot } from "@/lib/invoices/service";
 
 const { auth, db, tx } = vi.hoisted(() => {
-  const tx = { $queryRaw: vi.fn(), booking: { findFirst: vi.fn(), findFirstOrThrow: vi.fn() }, payment: { findUnique: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, invoiceCounter: { upsert: vi.fn() }, invoice: { create: vi.fn() } };
+  const tx = { $queryRaw: vi.fn(), booking: { findFirst: vi.fn(), findFirstOrThrow: vi.fn() }, payment: { findUnique: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, invoiceCounter: { upsert: vi.fn() }, invoice: { create: vi.fn() }, invoiceXml: { create: vi.fn() } };
   return { auth: vi.fn(), tx, db: { $transaction: vi.fn(), user: { findUnique: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() } } };
 });
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 
-const issuer = { id: "company", number: 17, name: "Yoga Müller", legalName: "Yoga Müller GmbH", addressLine1: "Straße 1", addressLine2: null, postalCode: "10115", city: "Berlin", countryCode: "DE", taxNumber: null, vatId: null, billingEmail: null, isSmallBusiness: false } as Company;
+const issuer = { id: "company", number: 17, name: "Yoga Müller", legalName: "Yoga Müller GmbH", addressLine1: "Straße 1", addressLine2: null, postalCode: "10115", city: "Berlin", countryCode: "DE", taxNumber: null, vatId: "DE123456789", billingEmail: null, isSmallBusiness: false } as Company;
 function booking() {
   return { id: "booking", eventId: "event", quantity: 2, status: "CONFIRMED", customerName: "Jörg", invoice: null,
     event: { id: "event", companyId: "company", name: "Yoga", beginsAt: new Date("2026-11-30T12:00Z"), endsAt: null, venue: null },
@@ -31,6 +31,7 @@ beforeEach(() => {
   tx.payment.findUnique.mockResolvedValue(booking().payment);
   tx.invoiceCounter.upsert.mockResolvedValue({ lastNumber: 1 });
   tx.invoice.create.mockImplementation(async ({ data }) => ({ ...data, id: "invoice", createdAt: data.issuedAt }));
+  tx.invoiceXml.create.mockImplementation(async ({ data }) => ({ ...data, createdAt: new Date() }));
 });
 it.each(["COMPANY_USER", "COMPANY_ADMIN"])("issues for authorized %s using the company scope", async role => {
   db.companyMembership.findUnique.mockResolvedValue({ role, status: "ACTIVE" });
@@ -84,6 +85,11 @@ it("serializes simultaneous clicks before allocating a number", async () => {
   tx.booking.findFirst.mockImplementation(async () => ({ ...booking(), invoice: stored }));
   tx.invoiceCounter.upsert.mockImplementation(async () => ({ lastNumber: ++allocated }));
   tx.invoice.create.mockImplementation(async ({ data }) => { stored = { ...data, id: "only" }; return stored; });
+  tx.invoiceXml.create.mockImplementation(async ({ data }) => {
+    const xml = { ...data, createdAt: new Date() };
+    (stored as Record<string, unknown>).xml = xml;
+    return xml;
+  });
   const first = getOrIssueInvoice("demo", "booking");
   await firstLocked.promise;
   const second = getOrIssueInvoice("demo", "booking");
@@ -91,6 +97,12 @@ it("serializes simultaneous clicks before allocating a number", async () => {
   expect(await second).toEqual(result);
   expect(allocated).toBe(1);
   expect(tx.invoice.create).toHaveBeenCalledTimes(1);
+  expect(tx.invoiceXml.create).toHaveBeenCalledTimes(1);
+});
+it("requires a real issuer VAT identifier for new MINIMUM documents before allocating a number", async () => {
+  tx.company.findUniqueOrThrow.mockResolvedValue({ ...issuer, vatId: null });
+  await expect(getOrIssueInvoice("demo", "booking")).rejects.toThrow("USt-IdNr.");
+  expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
 });
 it("supports a confirmed free booking without Payment", () => {
   const row = booking(); row.payment = null;

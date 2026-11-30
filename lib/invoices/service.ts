@@ -4,6 +4,7 @@ import { requireCompanyAccess } from "@/lib/companies/members";
 import { getPrisma } from "@/lib/db/prisma";
 import { companyBillingSchema } from "@/lib/companies/billing";
 import { isCountryCode } from "@/lib/taxes/countries";
+import { generateInvoiceXml, validateInvoiceXml, hasZugferdSellerId, type InvoiceDocument } from "./xml";
 
 export class InvoiceError extends Error {}
 type Source = Booking & { price: BookingPrice | null; payment: Payment | null; event: Event & { venue: Venue | null } };
@@ -46,7 +47,6 @@ export function invoiceSnapshot(booking: Source, company: Company) {
     voucherAmountMinor: price.voucherAmountMinor, grossMinor: price.taxGrossMinor!, netMinor: price.taxNetMinor!, taxMinor: price.taxMinor!,
     taxRate: price.taxRate, taxCountryCode: price.taxCountryCode, taxSource: price.taxSource,
     stripePaidMinor: payment?.amount ?? null, calculationVersion: price.calculationVersion, taxCalculationVersion: price.taxCalculationVersion,
-    rendererVersion: 1,
   };
 }
 
@@ -54,13 +54,25 @@ export async function getOrIssueInvoice(slug: string, bookingId: string) {
   const { company } = await requireCompanyAccess(slug);
   if (!bookingId || bookingId.length > 191) throw new InvoiceError("Die Buchung wurde nicht gefunden.");
   return getPrisma().$transaction(async tx => {
+    const withXml = async (invoice: InvoiceDocument) => {
+      if (invoice.xml) return invoice;
+      // Existing invoices gain an append-only attachment from their stored snapshot.
+      // The original Invoice is never updated and no current master data is consulted.
+      const document = generateInvoiceXml(invoice);
+      await validateInvoiceXml(document.content);
+      const xml = await tx.invoiceXml.create({ data: { invoiceId: invoice.id, ...document } });
+      return { ...invoice, xml };
+    };
     // Same-booking requests serialize BEFORE inspecting Invoice or touching the counter.
     await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${bookingId} FOR UPDATE`;
-    const existing = await tx.booking.findFirst({ where: { id: bookingId, event: { companyId: company.id } }, select: { invoice: true } });
+    const existing = await tx.booking.findFirst({ where: { id: bookingId, event: { companyId: company.id } }, select: { invoice: { include: { xml: true } } } });
     if (!existing) throw new InvoiceError("Die Buchung wurde nicht gefunden.");
     if (existing.invoice) {
       if (existing.invoice.companyId !== company.id) throw new InvoiceError("Die Rechnungszuordnung ist inkonsistent.");
-      return existing.invoice;
+      // A legacy issuer without VAT identification cannot satisfy MINIMUM BR-CO-26.
+      // Keep its existing ordinary PDF available instead of fabricating an identifier.
+      if (!existing.invoice.xml && !hasZugferdSellerId(existing.invoice.issuerVatId)) return existing.invoice;
+      return withXml(existing.invoice);
     }
     const booking = await tx.booking.findFirstOrThrow({ where: { id: bookingId, event: { companyId: company.id } }, include: { price: true, payment: true, event: { include: { venue: true } } } });
     // Lock payment state too: a concurrent refund must not change it mid-issuance.
@@ -68,8 +80,10 @@ export async function getOrIssueInvoice(slug: string, bookingId: string) {
     const payment = booking.payment ? await tx.payment.findUnique({ where: { bookingId } }) : null;
     const issuer = await tx.company.findUniqueOrThrow({ where: { id: company.id } });
     const snapshot = invoiceSnapshot({ ...booking, payment }, issuer);
+    if (!hasZugferdSellerId(snapshot.issuerVatId)) throw new InvoiceError("Für ZUGFeRD MINIMUM fehlt eine USt-IdNr. mit gültigem Länderpräfix beim Aussteller. Ein Company Admin muss das vorhandene Feld USt-IdNr. in den Company-Einstellungen prüfen. Eine Steuernummer allein genügt diesem Profil nicht.");
     // PostgreSQL atomic upsert takes the per-company row lock; rollback restores the number.
     const counter = await tx.invoiceCounter.upsert({ where: { companyId: company.id }, create: { companyId: company.id, lastNumber: 1 }, update: { lastNumber: { increment: 1 } } });
-    return tx.invoice.create({ data: { ...snapshot, companyId: company.id, bookingId, invoiceNumber: `RE-${issuer.number}-${counter.lastNumber}`, sequenceNumber: counter.lastNumber, issuedAt: new Date(), status: "ISSUED" } });
+    const invoice = await tx.invoice.create({ data: { ...snapshot, companyId: company.id, bookingId, invoiceNumber: `RE-${issuer.number}-${counter.lastNumber}`, sequenceNumber: counter.lastNumber, issuedAt: new Date(), status: "ISSUED" } });
+    return withXml(invoice);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
