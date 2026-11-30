@@ -19,6 +19,7 @@ const normalize = (sql: string) => sql.replace(/\s+/g, " ").trim();
 const allowed = new Set([
   "SELECT 1",
   'SELECT "id" FROM "Booking" WHERE "id" = ? FOR UPDATE',
+  'SELECT "id" FROM "Payment" WHERE "bookingId" = ? FOR UPDATE',
   'SELECT "id" FROM "VoucherCampaign" WHERE "id" = ? FOR UPDATE',
   'SELECT "id" FROM "VoucherBalance" WHERE "id" = ? FOR UPDATE',
   "SELECT pg_advisory_xact_lock(190721, 1)",

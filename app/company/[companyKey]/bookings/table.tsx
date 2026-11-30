@@ -13,6 +13,7 @@ import { ObjectNotes, type NoteSummaries } from "@/components/object-notes";
 
 import { ResendTicketEmail } from "@/components/resend-ticket-email";
 import { CheckBookingPayment } from "@/components/check-booking-payment";
+import { InvoiceDownload } from "@/components/invoice-download";
 
 import { BookingForm, RemoveBooking } from "../events/[eventId]/bookings/_components/bookings-table";
 
@@ -123,6 +124,7 @@ function BookingSection({ title, rows, company, noteSummaries, selectedBookingId
             {noteSummaries.counts[row.id] !== undefined && <ObjectNotes mode="dialog" target={{ type: "booking", id: row.id }} label={`Buchung #${row.number} - ${row.customerName || row.event.name}`} userId={noteSummaries.userId} initialCount={noteSummaries.counts[row.id]} />}
 
             <CheckBookingPayment companySlug={company.slug} bookingId={row.id} pendingPayment={row.payment?.status === "PENDING"} />
+            <InvoiceDownload companySlug={company.slug} bookingId={row.id} issued={!!row.invoice} unavailableReason={row.invoice ? null : row.status !== "CONFIRMED" || row.payment && row.payment.status !== "PAID" ? "Eine bestätigte, abgeschlossene Buchung ist erforderlich." : !row.price ? "Kein Preissnapshot vorhanden." : row.price.payableAmountMinor > 25000 ? "Rechnungen sind hier nur bis 250 EUR möglich." : null} />
             <ResendTicketEmail companySlug={company.slug} eventId={row.event.id} bookingId={row.id} unavailableReason={row.resendUnavailableReason} />
 
             {!row.price && !row.payment && <>

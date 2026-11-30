@@ -383,6 +383,8 @@ model AuthRateLimit {
 
 
 model Company {
+  invoices Invoice[]
+  invoiceCounter InvoiceCounter?
 
   taxRules CompanyTaxRule[]
 
@@ -849,6 +851,7 @@ enum BookingOrigin {
 
 
 model Booking {
+  invoice Invoice?
 
   notes Note[]
 
@@ -2515,4 +2518,68 @@ model EventVenueApproval {
 
   @@index([batchId, status])
   @@index([venueId, status])
+}
+
+
+enum InvoiceStatus {
+  ISSUED
+}
+
+// Counter changes and invoice insertion always share one transaction.
+model InvoiceCounter {
+  companyId String @id
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lastNumber Int
+}
+
+// Issued snapshots are append-only, including DELETE and TRUNCATE protection in SQL.
+model Invoice {
+  id String @id @default(cuid())
+  companyId String
+  bookingId String @unique
+  invoiceNumber String
+  sequenceNumber Int
+  status InvoiceStatus @default(ISSUED)
+  issuedAt DateTime
+  createdAt DateTime @default(now())
+  rendererVersion Int
+  issuerName String
+  issuerAddressLine1 String
+  issuerPostalCode String
+  issuerCity String
+  issuerCountryCode String
+  eventName String
+  serviceDescription String
+  currency String
+  taxCountryCode String
+  issuerAddressLine2 String?
+  issuerTaxNumber String?
+  issuerVatId String?
+  customerName String?
+  venueName String?
+  venueAddressLine1 String?
+  venueAddressLine2 String?
+  venuePostalCode String?
+  venueCity String?
+  venueCountryCode String?
+  issuerIsSmallBusiness Boolean
+  serviceBeginsAt DateTime
+  serviceEndsAt DateTime?
+  taxRate Decimal @db.Decimal(7, 4)
+  taxSource TaxRuleSource
+  quantity Int
+  unitPriceMinor Int
+  originalAmountMinor Int
+  discountAmountMinor Int
+  voucherAmountMinor Int
+  grossMinor Int
+  netMinor Int
+  taxMinor Int
+  calculationVersion Int
+  taxCalculationVersion Int
+  stripePaidMinor Int?
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([companyId, invoiceNumber])
+  @@unique([companyId, sequenceNumber])
 }
