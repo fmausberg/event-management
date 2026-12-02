@@ -17,8 +17,10 @@ ORDER BY b."eventId", lower(trim(coalesce(b."customerEmail", u.email))), b.id
 ) candidate WHERE candidate.id > ? ORDER BY candidate.id LIMIT 50`;
 const normalize = (sql: string) => sql.replace(/\s+/g, " ").trim();
 const allowed = new Set([
+  'INSERT INTO "InvoiceCounter" ("companyId", "invoiceYear", "lastNumber") VALUES (?, ?, 1) ON CONFLICT ("companyId", "invoiceYear") DO UPDATE SET "lastNumber" = "InvoiceCounter"."lastNumber" + 1 RETURNING "lastNumber"',
   "SELECT 1",
   'SELECT "id" FROM "Booking" WHERE "id" = ? FOR UPDATE',
+  'SELECT "id" FROM "Payment" WHERE "bookingId" = ? FOR UPDATE',
   'SELECT "id" FROM "VoucherCampaign" WHERE "id" = ? FOR UPDATE',
   'SELECT "id" FROM "VoucherBalance" WHERE "id" = ? FOR UPDATE',
   "SELECT pg_advisory_xact_lock(190721, 1)",

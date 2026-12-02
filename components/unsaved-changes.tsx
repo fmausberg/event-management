@@ -39,11 +39,15 @@ function snapshot(form: HTMLFormElement, scope?: Element) {
 }
 
 /** Use for editors that require an explicit save; filters and immediate actions stay ordinary forms. */
-export function UnsavedChangesForm({ ref, saveState, additionalDirty = false, onReset, ...props }: ComponentPropsWithRef<"form"> & { saveState?: { success?: boolean }; additionalDirty?: boolean }) {
+export function UnsavedChangesForm({ ref, saveState, additionalDirty = false, submitting, onSubmit, onReset, ...props }: ComponentPropsWithRef<"form"> & { saveState?: { success?: boolean }; additionalDirty?: boolean; submitting?: boolean }) {
   const element = useRef<HTMLFormElement | null>(null);
   const baseline = useRef("");
   const allowReset = useRef(false);
   const extraDirty = useRef(additionalDirty);
+  const navigationAllowed = useRef(false);
+  // Opt-in for forms whose action intentionally navigates away (e.g. Stripe).
+  // A rejected action restores protection without accepting or clearing the inputs.
+  useEffect(() => { navigationAllowed.current = submitting === true; }, [submitting, saveState]);
   useEffect(() => { extraDirty.current = additionalDirty; }, [additionalDirty]);
   useEffect(() => {
     const form = element.current!;
@@ -51,11 +55,11 @@ export function UnsavedChangesForm({ ref, saveState, additionalDirty = false, on
     const sections = () => Array.from(form.querySelectorAll<HTMLElement>("[data-unsaved-initial-values]"));
     baseline.current = snapshot(form);
     editors.set(form, {
-      dirty: () => extraDirty.current || snapshot(form) !== baseline.current || sections().some(section => {
+      dirty: () => !navigationAllowed.current && (extraDirty.current || snapshot(form) !== baseline.current || sections().some(section => {
         // Loading an async editor section is not a user edit.
         const original = sectionBaselines.get(section) ?? section.dataset.unsavedInitialValues;
         return snapshot(form, section) !== original;
-      }),
+      })),
       accept: () => {
         extraDirty.current = false;
         baseline.current = snapshot(form);
@@ -78,6 +82,10 @@ export function UnsavedChangesForm({ ref, saveState, additionalDirty = false, on
     element.current = form;
     if (typeof ref === "function") ref(form);
     else if (ref) ref.current = form;
+  }} onSubmit={event => {
+    onSubmit?.(event);
+    // Suppress synchronously, before a fast action can redirect the browser.
+    if (submitting !== undefined && !event.defaultPrevented) navigationAllowed.current = true;
   }} onReset={event => {
     // React otherwise clears uncontrolled fields even after a rejected save.
     if (!allowReset.current) event.preventDefault();

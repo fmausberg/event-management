@@ -42,3 +42,37 @@ it("requests the browser warning when closing a tab with an edited event", async
   window.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
 });
+
+it("allows an intentional checkout redirect and restores protection after a failed action", async () => {
+  const render = (submitting: boolean, saveState: { success?: boolean }) => createElement(StrictMode, null,
+    createElement(UnsavedChangesGuard),
+    createElement(UnsavedChangesForm, { submitting, saveState }, createElement("input", { name: "quantity", defaultValue: "1" })),
+  );
+  const initial = {};
+  await act(async () => root.render(render(false, initial)));
+  container.querySelector("input")!.value = "2";
+  const beforeSubmit = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(beforeSubmit);
+  expect(beforeSubmit.defaultPrevented).toBe(true);
+
+  await act(async () => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const redirect = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(redirect);
+  expect(redirect.defaultPrevented).toBe(false);
+
+  await act(async () => root.render(render(true, initial)));
+  await act(async () => root.render(render(false, { success: false })));
+  const afterFailure = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(afterFailure);
+  expect(afterFailure.defaultPrevented).toBe(true);
+  expect(container.querySelector("input")!.value).toBe("2");
+});
+
+it("keeps regular editors protected when submitting without the navigation opt-in", async () => {
+  await mountEditor();
+  container.querySelector("input")!.value = "Changed";
+  await act(async () => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+});

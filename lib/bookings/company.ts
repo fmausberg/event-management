@@ -17,6 +17,7 @@ export async function getCompanyBookings(slug: string) {
     select: {
       id: true, number: true, customerName: true, customerEmail: true, quantity: true, status: true, bookedAt: true,
       platform: true, origin: true, externalBookingId: true,
+      invoice: { select: { invoiceNumber: true } },
       payment: { select: { status: true, amount: true, currency: true } },
       price: { select: { originalAmountMinor: true, payableAmountMinor: true, currency: true } },
       user: { select: { name: true, email: true } },

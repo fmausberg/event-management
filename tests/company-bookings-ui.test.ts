@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { CompanyBookings } from "@/app/company/[companyKey]/bookings/table";
 vi.mock("@/components/object-notes", () => ({ ObjectNotes: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/components/check-booking-payment", () => ({ CheckBookingPayment: () => null }));
 vi.mock("@/components/resend-ticket-email", () => ({ ResendTicketEmail: () => null }));
 vi.mock("@/app/company/[companyKey]/events/[eventId]/bookings/_components/bookings-table", () => ({ BookingForm: () => null, RemoveBooking: () => null }));
 
@@ -15,7 +17,7 @@ it("groups strictly by event end, keeps missing ends current, and offers sortabl
     { name: "Beendet", end: "2026-11-11T12:00Z" },
     { name: "Offen", end: null },
   ].map(({ name, end }, index) => ({
-    id: String(index), number: index, customerName: "Ada", customerEmail: "ada@example.com", quantity: 1,
+    id: String(index), number: index, customerName: "Ada", customerEmail: "ada@example.com", quantity: 1, invoice: null,
     status: "CONFIRMED" as const, bookedAt: "2026-11-01T12:00Z", platform: null, origin: null, externalBookingId: null,
     event: { id: String(index), name, beginsAt: "2026-11-11T10:00Z", endsAt: end, venueName: "Studio Mitte" }, price: null, payment: null, paidAmount: null,
     paymentSummary: "Kein Zahlungsbetrag erfasst", resendUnavailableReason: null,

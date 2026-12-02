@@ -44,6 +44,7 @@ CLI und Anwendung sollen dieselbe Ziel-Datenbank verwenden.
 | Titelbilder | [Cloudinary](docs/cloudinary.md) |
 | Buchungen verwalten und Tickets erneut senden | [Buchungsverwaltung](docs/booking-management.md) |
 | Eigene Buchungen und Tickets | [Kundenkonto](docs/account-bookings.md) |
+| Rechnungen erstellen und herunterladen | [Buchungsrechnungen](docs/invoices.md) |
 | Stornierungen und Erstattungen | [Stornierungen](docs/cancellations.md) |
 | Gutschein-Fachregeln und Zustandsübergänge (noch nicht implementiert) | [Gutscheinkonzept](docs/vouchers.md) |
 | Stripe-Onboarding, Checkout, Webhooks und Abgleich | [Stripe](docs/stripe.md) |
