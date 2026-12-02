@@ -31,6 +31,7 @@ export async function login(_previous: AuthFormState, formData: FormData): Promi
 }
 
 export async function register(_previous: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const returnTo = safeReturnTo(formData.get("returnTo"));
   const result = registerSchema.safeParse({
     name: formData.get("name"), email: formData.get("email"),
     password: formData.get("password"), confirmPassword: formData.get("confirmPassword"),
@@ -48,7 +49,7 @@ export async function register(_previous: AuthFormState, formData: FormData): Pr
       select: { id: true },
     });
     // Account creation stays successful even when SMTP is temporarily unavailable.
-    try { await sendVerificationEmail(result.data.email); }
+    try { await sendVerificationEmail(result.data.email, returnTo); }
     catch { console.error("Verification email could not be sent; request another link."); }
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -56,7 +57,7 @@ export async function register(_previous: AuthFormState, formData: FormData): Pr
     }
     return { message: "Die Registrierung ist gerade nicht möglich. Bitte versuche es später erneut." };
   }
-  redirect("/verify-email?registered=1");
+  redirect(`/verify-email?registered=1&returnTo=${encodeURIComponent(returnTo)}`);
 }
 
 export async function oauthLogin(formData: FormData) {

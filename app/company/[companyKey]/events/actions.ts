@@ -1,6 +1,6 @@
 "use server";
 import { deliverEventbritePublications, queueEventbritePublication } from "@/lib/eventbrite/publication";
-import { eligibleVenueApprovalMember } from "@/lib/venues/approval-members";
+import { contactableVenueApprovalMember } from "@/lib/venues/approval-members";
 import { randomUUID } from "node:crypto";
 import { queueVenueConfirmations, ensureVenueApproval, initializeVenueApprovals, applyCompanyVenueChange, readCompanyVenueChange, VenueConfirmationError, type CompanyVenueChange } from "@/lib/venues/confirmation";
 
@@ -303,7 +303,7 @@ export async function saveEvent(slug: string, id: string | null, _previous: Even
 
      if (!currentSeries) return { message: "Die ausgewählte Veranstaltungsreihe ist nicht mehr verfügbar." };
 
-     const batchVenue = venueId ? await tx.venue.findFirst({ where: { id: venueId, companyId: company.id }, select: { id: true, _count: { select: { staff: { where: eligibleVenueApprovalMember } } } } }) : null;
+     const batchVenue = venueId ? await tx.venue.findFirst({ where: { id: venueId, companyId: company.id }, select: { id: true, _count: { select: { staff: { where: contactableVenueApprovalMember } } } } }) : null;
      if (venueId && !batchVenue) return { message: "Bitte wähle einen Ort dieser Company." };
 
      const currentTrainers = await tx.trainer.findMany({ where: { id: { in: trainerIds }, companyId: company.id }, select: { id: true } });

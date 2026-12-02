@@ -1,4 +1,4 @@
-import { eligibleVenueApprovalMember } from "@/lib/venues/approval-members";
+import { contactableVenueApprovalMember, venueApprovalEmail } from "@/lib/venues/approval-members";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { venueConfirmationMessage, venueIssueMessage, type EventFacts } from "@/
 
 export class VenueConfirmationError extends Error {}
 const activeStatuses = ["PUBLISHED", "PENDING_TRAINER_CONFIRMATION", "PENDING_VENUE_CONFIRMATION"] as const;
-const includeEvent = { company: { select: { slug: true, name: true } }, venue: { include: { staff: { where: eligibleVenueApprovalMember, include: { user: { select: { email: true } } } } } }, trainers: { select: { responseStatus: true } } } as const;
+const includeEvent = { company: { select: { slug: true, name: true } }, venue: { include: { staff: { where: contactableVenueApprovalMember, include: { user: { select: { email: true } } } } } }, trainers: { select: { responseStatus: true } } } as const;
 function facts(event: Prisma.EventGetPayload<{ include: typeof includeEvent }>): EventFacts {
   const venue = event.venue;
   return { name: event.name, beginsAt: event.beginsAt, endsAt: event.endsAt, company: event.company.name,
@@ -22,7 +22,7 @@ const requestIdSchema = z.uuid();
 
 /** New events explicitly opt into the new stage; old published events keep their approval. */
 export async function initializeVenueApprovals(tx: Prisma.TransactionClient, eventIds: string[], preapproved = false, actorId?: string, batchId?: string) {
-  const events = await tx.event.findMany({ where: { id: { in: eventIds } }, select: { id: true, venueId: true, venue: { select: { _count: { select: { staff: { where: eligibleVenueApprovalMember } } } } } } });
+  const events = await tx.event.findMany({ where: { id: { in: eventIds } }, select: { id: true, venueId: true, venue: { select: { _count: { select: { staff: { where: contactableVenueApprovalMember } } } } } } });
   await tx.eventVenueApproval.createMany({ data: events.map(event => {
     const accepted = preapproved || !event.venue?._count.staff;
     return { eventId: event.id, venueId: event.venueId, batchId: batchId ?? null,
@@ -34,7 +34,7 @@ export async function initializeVenueApprovals(tx: Prisma.TransactionClient, eve
 }
 
 export async function ensureVenueApproval(tx: Prisma.TransactionClient, eventId: string) {
-  const event = await tx.event.findUniqueOrThrow({ where: { id: eventId }, select: { id: true, status: true, venueId: true, venueApproval: true, venue: { select: { _count: { select: { staff: { where: eligibleVenueApprovalMember } } } } } } });
+  const event = await tx.event.findUniqueOrThrow({ where: { id: eventId }, select: { id: true, status: true, venueId: true, venueApproval: true, venue: { select: { _count: { select: { staff: { where: contactableVenueApprovalMember } } } } } } });
   let approval = event.venueApproval;
   const changedVenue = !!approval && approval.venueId !== event.venueId;
   if (changedVenue) { await tx.eventVenueApproval.delete({ where: { id: approval!.id } }); approval = null; }
@@ -73,14 +73,14 @@ export async function queueVenueConfirmations(tx: Prisma.TransactionClient, even
     const pending = rows.filter(row => row.status === "PENDING" && !row.manual && row.respondedAt === null && row.venueId === row.event.venueId);
     const recipients = new Map<string, typeof pending>();
     for (const row of pending) for (const member of row.event.venue?.staff ?? []) {
-      const to = member.user?.email.trim().toLowerCase();
+      const to = venueApprovalEmail(member);
       if (!to) continue;
       const group = recipients.get(to) ?? [];
       if (!group.some(item => item.id === row.id)) group.push(row);
       recipients.set(to, group);
     }
     for (const [to, group] of recipients) {
-      const message = { to, ...venueConfirmationMessage(group.map(row => facts(row.event)), `${accountOrigin()}/account/eventmanagement`),
+      const message = { to, ...venueConfirmationMessage(group.map(row => facts(row.event)), `${accountOrigin()}/login?returnTo=%2Faccount%2Feventmanagement`),
         venueConfirmation: { approvalIds: group.map(row => row.id), companyId: group[0].event.companyId } };
       const requestKey = `venue-confirmation:${key}:${to}`;
       await tx.mailOutbox.upsert({ where: { requestKey }, create: { requestKey, kind: "VENUE_CONFIRMATION", encryptedMessage: encryptPaymentMail(message) }, update: {} });
@@ -91,10 +91,10 @@ export async function queueVenueConfirmations(tx: Prisma.TransactionClient, even
 export async function currentVenueConfirmation(tx: Prisma.TransactionClient, approvalIds: string[], companyId: string, to: string, now: Date) {
   const rows = await tx.eventVenueApproval.findMany({ where: { id: { in: approvalIds }, status: "PENDING", manual: false, respondedAt: null,
     event: { companyId, status: { in: [...activeStatuses] }, endsAt: { gt: now } } }, include: { event: { include: includeEvent } }, orderBy: [{ event: { beginsAt: "asc" } }, { id: "asc" }] });
-  const current = rows.filter(row => row.venueId === row.event.venueId && row.event.venue?.staff.some(member => member.user?.email.trim().toLowerCase() === to.trim().toLowerCase()));
+  const current = rows.filter(row => row.venueId === row.event.venueId && row.event.venue?.staff.some(member => venueApprovalEmail(member) === to.trim().toLowerCase()));
   if (!current.length) return null;
   if (current.some(row => row.event.trainers.some(trainer => trainer.responseStatus !== "ACCEPTED"))) throw new Error("Venue request deferred until trainer approval");
-  return venueConfirmationMessage(current.map(row => facts(row.event)), `${accountOrigin()}/account/eventmanagement`);
+  return venueConfirmationMessage(current.map(row => facts(row.event)), `${accountOrigin()}/login?returnTo=%2Faccount%2Feventmanagement`);
 }
 
 const companyChangeSchema = z.object({ id: z.string().min(1).max(191).nullable(), venueId: z.string().max(191).nullable(), status: z.enum(["PENDING", "ACCEPTED"]), expectedStatus: z.enum(["PENDING", "ACCEPTED", "ISSUE"]), expectedUpdatedAt: z.iso.datetime().nullable() }).strict();
@@ -107,10 +107,10 @@ export function readCompanyVenueChange(value: unknown): CompanyVenueChange | nul
 export async function applyCompanyVenueChange(tx: Prisma.TransactionClient, companyId: string, eventId: string, userId: string, change: CompanyVenueChange) {
   const user = await tx.user.findUnique({ where: { id: userId }, select: { role: true, emailVerified: true } });
   if (!user?.emailVerified || user.role !== "ADMIN" && !await tx.companyMembership.findFirst({ where: { companyId, userId, status: "ACTIVE" }, select: { id: true } })) throw new VenueConfirmationError("Du darfst diese Ortsfreigabe nicht bearbeiten.");
-  const event = await tx.event.findFirst({ where: { id: eventId, companyId }, include: { venueApproval: true, venue: { select: { _count: { select: { staff: { where: eligibleVenueApprovalMember } } } } } } });
+  const event = await tx.event.findFirst({ where: { id: eventId, companyId }, include: { venueApproval: true, venue: { select: { _count: { select: { staff: { where: contactableVenueApprovalMember } } } } } } });
   if (!event || !(["DRAFT", ...activeStatuses] as readonly string[]).includes(event.status) || event.endsAt && event.endsAt <= new Date() && event.status !== "DRAFT") throw new VenueConfirmationError("Dieses Event kann nicht mehr freigegeben werden.");
   if (event.venueId !== change.venueId || event.venueApproval?.id !== (change.id ?? undefined) || event.venueApproval && (event.venueApproval.status !== change.expectedStatus || event.venueApproval.updatedAt.toISOString() !== change.expectedUpdatedAt)) throw new VenueConfirmationError("Ort oder Ortsfreigabe wurden inzwischen geändert. Bitte lade die Seite neu.");
-  if (!event.venue?._count.staff && change.status === "PENDING") throw new VenueConfirmationError("Ohne Ortsteam mit verifiziertem Account ist die Ortsfreigabe automatisch erteilt.");
+  if (!event.venue?._count.staff && change.status === "PENDING") throw new VenueConfirmationError("Ohne Ortsteam mit E-Mail-Adresse ist die Ortsfreigabe automatisch erteilt.");
   const approval = await ensureVenueApproval(tx, eventId);
   await tx.eventVenueApproval.update({ where: { id: approval.id }, data: { status: change.status, manual: true, respondedAt: new Date(), respondedById: userId } });
 }
@@ -162,12 +162,12 @@ export async function respondToVenueApproval(userId: string, approvalId: string,
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 
-/** Also cover account deletion or verification being revoked while requests wait. */
+/** Release pending requests only when no contactable venue team remains. */
 export async function reconcileVenueApprovals() {
   const db = getPrisma();
   const pending = await db.eventVenueApproval.findMany({ where: {
     status: { not: "ACCEPTED" }, event: { status: { in: [...activeStatuses] } },
-    OR: [{ venueId: null }, { venue: { is: { staff: { none: eligibleVenueApprovalMember } } } }],
+    OR: [{ venueId: null }, { venue: { is: { staff: { none: contactableVenueApprovalMember } } } }],
   }, select: { eventId: true }, take: 50, orderBy: { createdAt: "asc" } });
   let failures = 0;
   for (const row of pending) {
