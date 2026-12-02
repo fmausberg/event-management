@@ -182,6 +182,7 @@ export function EventForm({ slug, row, defaultSeries, series, venues, trainers, 
  const [trainerConsentObtained, setTrainerConsentObtained] = useState(() => !!row?.trainerIds.length && row.trainerIds.every(trainerId => row.trainerResponses?.some(response => response.trainerId === trainerId && response.responseStatus === "ACCEPTED")));
  const venueApprovalAutomatic = !!values.venueId && venues.find(venue => venue.id === values.venueId)?.hasApprovalTeam === false;
  const [venueConsentObtained, setVenueConsentObtained] = useState(() => !!row?.venueId && row.venueResponse?.venueId === row.venueId && row.venueResponse.status === "ACCEPTED");
+ const publishLabel = trainerConsentObtained && (venueApprovalAutomatic || venueConsentObtained) ? "Veröffentlichen" : "Veröffentlichungsprozess starten";
 
 
 
@@ -473,12 +474,12 @@ export function EventForm({ slug, row, defaultSeries, series, venues, trainers, 
 
     {(!row || !["CANCELLED", "COMPLETED"].includes(row.status)) && values.trainerIds.length > 0 && <div className={inline ? "sm:col-span-2 space-y-2" : "space-y-2"}>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="trainerConsentObtained" value="yes" checked={trainerConsentObtained} onChange={event => setTrainerConsentObtained(event.target.checked)} aria-describedby="trainer-consent-help" className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-primary-600" /><span>Trainerzustimmung bereits erfolgt</span></label>
-      <p id="trainer-consent-help" className="text-xs text-zinc-500">Alle ausgewählten Trainer haben bereits zugestimmt, zum Beispiel telefonisch. {multiple ? "Dies gilt für alle ausgewählten Termine. " : ""}Es wird keine Bestätigungsanfrage versendet. Mit „Veröffentlichungsprozess starten“ wird die Zustimmung gespeichert. Bestehende Freigaben bleiben ohne erneute Bestätigung erhalten. Ohne Haken erhalten Trainer mit offener Freigabe eine Anfrage an ihre hinterlegte E-Mail-Adresse, auch ohne Account. Zum Antworten müssen sie sich mit dieser Adresse registrieren bzw. anmelden und sie bestätigen. Jeder Trainer muss selbst zustimmen. Erst danach folgt die Ortsfreigabe; bis alle erforderlichen Freigaben vorliegen, bleibt das Event unveröffentlicht.</p>
+      <p id="trainer-consent-help" className="text-xs text-zinc-500">Alle ausgewählten Trainer haben bereits zugestimmt, zum Beispiel telefonisch. {multiple ? "Dies gilt für alle ausgewählten Termine. " : ""}Es wird keine Bestätigungsanfrage versendet. Mit „{publishLabel}“ wird die Zustimmung gespeichert. Bestehende Freigaben bleiben ohne erneute Bestätigung erhalten. Ohne Haken erhalten Trainer mit offener Freigabe eine Anfrage an ihre hinterlegte E-Mail-Adresse, auch ohne Account. Zum Antworten müssen sie sich mit dieser Adresse registrieren bzw. anmelden und sie bestätigen. Jeder Trainer muss selbst zustimmen. Erst danach folgt die Ortsfreigabe; bis alle erforderlichen Freigaben vorliegen, bleibt das Event unveröffentlicht.</p>
     </div>}
 
     {(!row || !["CANCELLED", "COMPLETED"].includes(row.status)) && values.venueId && <div className={inline ? "sm:col-span-2 space-y-2" : "space-y-2"}>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="venueConsentObtained" value="yes" checked={venueApprovalAutomatic || venueConsentObtained} disabled={venueApprovalAutomatic} onChange={event => setVenueConsentObtained(event.target.checked)} aria-describedby="venue-consent-help" className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-primary-600" /><span>Ortsfreigabe bereits eingeholt{venueApprovalAutomatic ? " (Kein Ortsteam mit E-Mail-Adresse eingetragen)" : ""}</span></label>
-      <p id="venue-consent-help" className="text-xs text-zinc-500">Das Ortsteam hat bereits zugestimmt. {multiple ? "Dies gilt für alle ausgewählten Termine. " : ""}Mit „Veröffentlichungsprozess starten“ wird die Zustimmung gespeichert; es erhält keine Bestätigungsanfrage. Ohne Ortsteam mit E-Mail-Adresse wird die Ortsfreigabe automatisch erteilt. Andernfalls erhalten alle eingetragenen Kontakte nach den Trainerfreigaben eine Anfrage, auch ohne Account. Zum Antworten müssen sie sich mit der eingetragenen E-Mail-Adresse registrieren bzw. anmelden und diese bestätigen. Eine Antwort aus dem Ortsteam genügt; bis zur Freigabe bleibt das Event unveröffentlicht.</p>
+      <p id="venue-consent-help" className="text-xs text-zinc-500">Das Ortsteam hat bereits zugestimmt. {multiple ? "Dies gilt für alle ausgewählten Termine. " : ""}Mit „{publishLabel}“ wird die Zustimmung gespeichert; es erhält keine Bestätigungsanfrage. Ohne Ortsteam mit E-Mail-Adresse wird die Ortsfreigabe automatisch erteilt. Andernfalls erhalten alle eingetragenen Kontakte nach den Trainerfreigaben eine Anfrage, auch ohne Account. Zum Antworten müssen sie sich mit der eingetragenen E-Mail-Adresse registrieren bzw. anmelden und diese bestätigen. Eine Antwort aus dem Ortsteam genügt; bis zur Freigabe bleibt das Event unveröffentlicht.</p>
     </div>}
 
     <div className={inline ? "min-w-0 min-h-40" : undefined}><CancellationPolicyField name="freeCancellationUntilMinutesBeforeStart" value={values.freeCancellationUntilMinutesBeforeStart ?? ""} onChange={(value) => change("freeCancellationUntilMinutesBeforeStart", value)} error={state.errors?.freeCancellationUntilMinutesBeforeStart} /></div>
@@ -505,11 +506,11 @@ export function EventForm({ slug, row, defaultSeries, series, venues, trainers, 
 
      <button name="intent" value="draft" disabled={pending || trainerBusy} className="rounded-lg border border-zinc-300 px-4 py-2 text-sm disabled:opacity-50">Entwurf speichern</button>
 
-     <button name="intent" value="publish" disabled={pending || trainerBusy} className={primary}>Veröffentlichungsprozess starten</button>
+     <button name="intent" value="publish" disabled={pending || trainerBusy} className={primary}>{publishLabel}</button>
 
     </> : <>
      {["CANCELLED", "COMPLETED"].includes(row.status) && <button name="intent" value="save" disabled={pending || trainerBusy} className={primary}>Speichern</button>}
-     {!["CANCELLED", "COMPLETED"].includes(row.status) && <button name="intent" value="publish" disabled={pending || trainerBusy} className={primary}>Veröffentlichungsprozess starten</button>}
+     {!["CANCELLED", "COMPLETED"].includes(row.status) && <button name="intent" value="publish" disabled={pending || trainerBusy} className={primary}>{publishLabel}</button>}
     </>}
 
     {row && ["PUBLISHED", "PENDING_TRAINER_CONFIRMATION", "PENDING_VENUE_CONFIRMATION"].includes(row.status) && <>
