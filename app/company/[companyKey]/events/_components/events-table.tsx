@@ -182,7 +182,7 @@ export function EventForm({ slug, row, defaultSeries, series, venues, trainers, 
  const [trainerConsentObtained, setTrainerConsentObtained] = useState(() => !!row?.trainerIds.length && row.trainerIds.every(trainerId => row.trainerResponses?.some(response => response.trainerId === trainerId && response.responseStatus === "ACCEPTED")));
  const venueApprovalAutomatic = !!values.venueId && venues.find(venue => venue.id === values.venueId)?.hasApprovalTeam === false;
  const [venueConsentObtained, setVenueConsentObtained] = useState(() => !!row?.venueId && row.venueResponse?.venueId === row.venueId && row.venueResponse.status === "ACCEPTED");
- const publishLabel = trainerConsentObtained && (venueApprovalAutomatic || venueConsentObtained) ? "Veröffentlichen" : "Veröffentlichungsprozess starten";
+ const publishLabel = (values.trainerIds.length === 0 || trainerConsentObtained) && (venueApprovalAutomatic || venueConsentObtained) ? "Veröffentlichen" : "Veröffentlichungsprozess starten";
 
 
 
