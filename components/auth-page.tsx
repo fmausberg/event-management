@@ -30,7 +30,7 @@ export async function AuthPage({ mode, error, registered, returnTo }: {
         {error && <p role="alert" className="mb-5 text-sm text-red-700 dark:text-red-400">{errorMessage}</p>}
         {registered && <p role="status" className="mb-5 text-sm text-green-700 dark:text-green-400">Dein Konto wurde erstellt. Bitte bestätige deine E-Mail-Adresse, bevor du dich anmeldest.</p>}
         <AuthForm mode={mode} returnTo={destination} />
-        <Link href="/verify-email" className="mt-4 block text-sm text-primary-700 underline dark:text-primary-300">E-Mail bestätigen / Bestätigungslink erneut anfordern</Link>
+        <Link href={`/verify-email?returnTo=${encodeURIComponent(destination)}`} className="mt-4 block text-sm text-primary-700 underline dark:text-primary-300">E-Mail bestätigen / Bestätigungslink erneut anfordern</Link>
         {providers.length > 0 && <div className="mt-6 space-y-3 border-t border-zinc-200 pt-6 dark:border-zinc-800">
           <p className="text-center text-sm text-zinc-500">Oder mit einem Anbieter fortfahren</p>
           {providers.map((provider) => <form key={provider.id} action={oauthLogin}>
@@ -41,7 +41,7 @@ export async function AuthPage({ mode, error, registered, returnTo }: {
         </div>}
         <p className="mt-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
           {registering ? "Du hast bereits ein Konto? " : "Noch kein Konto? "}
-          <Link href={registering ? "/login" : "/register"} className="font-medium text-zinc-950 underline dark:text-zinc-50">{registering ? "Anmelden" : "Registrieren"}</Link>
+          <Link href={`${registering ? "/login" : "/register"}?returnTo=${encodeURIComponent(destination)}`} className="font-medium text-zinc-950 underline dark:text-zinc-50">{registering ? "Anmelden" : "Registrieren"}</Link>
         </p>
       </section>
     </main>

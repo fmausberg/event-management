@@ -49,3 +49,13 @@ it("offers a new verification email when opened without a fragment", async () =>
   expect(container.querySelector('input[name="token"]')).toBeNull();
   expect(loadVerificationEmail).not.toHaveBeenCalled();
 });
+
+it("retains the venue approval destination after removing the secret fragment", async () => {
+  const destination = "/account/eventmanagement";
+  const query = `?returnTo=${encodeURIComponent(destination)}`;
+  window.history.replaceState(null, "", `/verify-email${query}#${"a".repeat(43)}`);
+  await act(async () => root.render(createElement(VerificationForm, { returnTo: destination })));
+  expect(window.location.hash).toBe("");
+  expect(window.location.search).toBe(query);
+  expect(container.querySelector('a')?.getAttribute("href")).toBe(`/login${query}`);
+});

@@ -35,7 +35,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("registration", () => {
   it("persists normalized identity and a verifiable hash, ignores submitted roles, then redirects", async () => {
     await expect(register({}, form())).rejects.toThrow("REDIRECT:/verify-email?registered=1");
-    expect(sendVerificationEmail).toHaveBeenCalledWith("ada@example.com");
+    expect(sendVerificationEmail).toHaveBeenCalledWith("ada@example.com", "/account");
     const saved = db.user.create.mock.calls[0][0].data;
     expect(Object.keys(saved).sort()).toEqual(["email", "emailVerified", "name", "passwordHash"]);
     expect(saved.email).toBe("ada@example.com");
@@ -76,6 +76,13 @@ describe("registration", () => {
     expect((await register({}, form())).message).toContain("15 Minuten");
     expect(db.user.create).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the venue approval destination through registration and the verification email", async () => {
+  await expect(register({}, form({ returnTo: "/account/eventmanagement" }))).rejects.toThrow(
+    "REDIRECT:/verify-email?registered=1&returnTo=%2Faccount%2Feventmanagement",
+  );
+  expect(sendVerificationEmail).toHaveBeenCalledWith("ada@example.com", "/account/eventmanagement");
 });
 
 describe("login actions", () => {

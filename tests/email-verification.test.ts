@@ -70,12 +70,21 @@ it("stores only a hash and sends a separate expiring verification link", async (
   db.user.findMany.mockResolvedValue([{ ...user, emailVerified: null }]);
   await sendVerificationEmail("ada@example.com");
   const mail = vi.mocked(sendMail).mock.calls[0][0];
-  const raw = mail.text.match(/verify-email#([A-Za-z0-9_-]{43})/)![1];
+  const raw = mail.text.match(/verify-email\?[^#\s]*#([A-Za-z0-9_-]{43})/)![1];
   const data = db.verificationToken.create.mock.calls[0][0].data;
   expect(data.token).toBe(createHash("sha256").update(raw).digest("hex"));
   expect(data.expires.getTime() - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
   expect(db.user.update).not.toHaveBeenCalled(); expect(db.eventStaff.updateMany).not.toHaveBeenCalled();
   expect(db.booking.updateMany).not.toHaveBeenCalled();
+});
+it.each([
+  ["/account/eventmanagement", "%2Faccount%2Feventmanagement"],
+  ["https://evil.example", "%2Faccount"],
+])("preserves a safe verification destination: %s", async (destination, encoded) => {
+  db.user.findMany.mockResolvedValue([{ ...user, emailVerified: null }]);
+  await sendVerificationEmail("ada@example.com", destination);
+  const mail = vi.mocked(sendMail).mock.calls[0][0];
+  expect(mail.text).toContain(`/verify-email?returnTo=${encoded}#`);
 });
 it.each(["expired", "used", "ambiguous", "changed-email", "malformed"])("rejects %s verification without activating the account", async (scenario) => {
   if (scenario === "expired") db.verificationToken.findUnique.mockResolvedValue({ expires: new Date(0) });

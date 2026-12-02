@@ -1,4 +1,5 @@
 "use server";
+import { safeReturnTo } from "@/lib/auth/return-to";
 import { emailSchema } from "@/lib/auth/validation";
 import { consumeAuthAttempt } from "@/lib/auth/rate-limit";
 import { getVerificationEmail, sendVerificationEmail, verifyEmailToken } from "@/lib/auth/verification";
@@ -18,7 +19,7 @@ export async function resendVerification(_previous: { message?: string }, form: 
   const parsed = emailSchema.safeParse(form.get("email"));
   if (!parsed.success) return { message: "Bitte gib eine gültige E-Mail-Adresse ein." };
   try {
-    if (await consumeAuthAttempt(parsed.data, "verify-email")) await sendVerificationEmail(parsed.data);
+    if (await consumeAuthAttempt(parsed.data, "verify-email")) await sendVerificationEmail(parsed.data, safeReturnTo(form.get("returnTo")));
   } catch { console.error("Verification email could not be sent."); }
   return { message: "Falls ein unbestätigtes Konto zu dieser Adresse existiert, erhältst du einen Bestätigungslink. Bitte prüfe auch den Spam-Ordner. Bei mehreren Versuchen warte bitte 15 Minuten." };
 }

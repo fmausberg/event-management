@@ -62,7 +62,7 @@ export async function synchronizeTrainerConfirmation(tx: Prisma.TransactionClien
     const requestKey = `trainer-confirmation:${assignment.id}`;
     const message = {
       to: assignment.trainer.email,
-      ...trainerConfirmationMessage(facts(event), `${assignment.trainer.firstName} ${assignment.trainer.lastName}`, `${accountOrigin()}/account/eventmanagement`),
+      ...trainerConfirmationMessage(facts(event), `${assignment.trainer.firstName} ${assignment.trainer.lastName}`, `${accountOrigin()}/login?returnTo=%2Faccount%2Feventmanagement`),
       trainerConfirmation: { assignmentId: assignment.id, companyId: event.companyId },
     };
     await tx.mailOutbox.upsert({ where: { requestKey }, create: { requestKey, kind: "TRAINER_CONFIRMATION", encryptedMessage: encryptPaymentMail(message) }, update: {} });
@@ -120,7 +120,7 @@ export async function queueBatchTrainerConfirmations(tx: Prisma.TransactionClien
   for (const group of groups.values()) {
     const first = group[0];
     const message = { to: first.trainer.email,
-      ...trainerBatchConfirmationMessage(group.map(assignment => facts(assignment.event)), `${first.trainer.firstName} ${first.trainer.lastName}`, `${accountOrigin()}/account/eventmanagement`),
+      ...trainerBatchConfirmationMessage(group.map(assignment => facts(assignment.event)), `${first.trainer.firstName} ${first.trainer.lastName}`, `${accountOrigin()}/login?returnTo=%2Faccount%2Feventmanagement`),
       trainerConfirmation: { assignmentIds: group.map(assignment => assignment.id), companyId },
     };
     const requestKey = `trainer-confirmation:${first.id}`;
@@ -143,7 +143,7 @@ export async function currentBatchTrainerConfirmation(tx: Prisma.TransactionClie
   });
   if (!assignments.length) return null;
   const trainer = assignments[0].trainer;
-  return trainerBatchConfirmationMessage(assignments.map(assignment => facts(assignment.event)), `${trainer.firstName} ${trainer.lastName}`, `${accountOrigin()}/account/eventmanagement`);
+  return trainerBatchConfirmationMessage(assignments.map(assignment => facts(assignment.event)), `${trainer.firstName} ${trainer.lastName}`, `${accountOrigin()}/login?returnTo=%2Faccount%2Feventmanagement`);
 }
 
 /** Identity, tenant, state transition, note and notifications are checked/written atomically. */

@@ -1,4 +1,4 @@
-import { eligibleVenueApprovalMember } from "@/lib/venues/approval-members";
+import { contactableVenueApprovalMember } from "@/lib/venues/approval-members";
 import "server-only";
 
 import { getCompanySeries } from "@/lib/event-series/data";
@@ -13,7 +13,7 @@ export async function getCompanyEvents(slug: string, seriesId?: string, eventId?
 
  const rows = await getPrisma().event.findMany({ where: { companyId: options.company.id, ...(eventId ? { id: eventId } : {}), ...(seriesId ? { eventSeriesId: seriesId } : {}) }, orderBy: [{ beginsAt: "desc" }, { id: "asc" }], select: {
 
- eventbriteCapacitySync: { select: { revision: true, syncedRevision: true, lastCapacity: true, lastSyncedAt: true, lastError: true } }, postToEventbrite: true, eventbritePublication: { select: { status: true, externalEventId: true, lastError: true } }, freeCancellationUntilMinutesBeforeStart: true, id: true, number: true, name: true, shortdescription: true, description: true, trainerName: true, imageUrl: true, trainerReminderSentAt: true, venueApproval: { select: { id: true, venueId: true, status: true, updatedAt: true } }, venue: { select: { _count: { select: { staff: { where: eligibleVenueApprovalMember } } } } }, trainers: { select: { id: true, trainerId: true, trainer: { select: { firstName: true, lastName: true } }, responseStatus: true, respondedAt: true } }, eventSeriesId: true, venueId: true, beginsAt: true, endsAt: true, maxSeats: true, ticketPrice: true, currency: true, status: true, _count: { select: { bookings: true, platformEvents: true } },
+ eventbriteCapacitySync: { select: { revision: true, syncedRevision: true, lastCapacity: true, lastSyncedAt: true, lastError: true } }, postToEventbrite: true, eventbritePublication: { select: { status: true, externalEventId: true, lastError: true } }, freeCancellationUntilMinutesBeforeStart: true, id: true, number: true, name: true, shortdescription: true, description: true, trainerName: true, imageUrl: true, trainerReminderSentAt: true, venueApproval: { select: { id: true, venueId: true, status: true, updatedAt: true } }, venue: { select: { _count: { select: { staff: { where: contactableVenueApprovalMember } } } } }, trainers: { select: { id: true, trainerId: true, trainer: { select: { firstName: true, lastName: true } }, responseStatus: true, respondedAt: true } }, eventSeriesId: true, venueId: true, beginsAt: true, endsAt: true, maxSeats: true, ticketPrice: true, currency: true, status: true, _count: { select: { bookings: true, platformEvents: true } },
 
  bookings: { where: { status: "CONFIRMED" }, select: { quantity: true, _count: { select: { tickets: { where: { status: "VALID", checkedInAt: { not: null } } } } } } },
 

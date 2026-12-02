@@ -6,6 +6,7 @@ import { getPrisma } from "@/lib/db/prisma";
 import { findUserByEmail } from "./users";
 import { claimVerifiedAssignments } from "@/lib/companies/claim-memberships";
 import { sendMail } from "@/lib/mail";
+import { safeReturnTo } from "./return-to";
 
 export function accountOrigin() {
   const url = new URL(process.env.AUTH_URL ?? "http://localhost:3000");
@@ -26,14 +27,14 @@ export async function getVerificationEmail(token: string): Promise<string | null
   return users.length === 1 && users[0].id === binding.userId ? users[0].email : null;
 }
 
-export async function sendVerificationEmail(email: string) {
+export async function sendVerificationEmail(email: string, returnTo?: string) {
   const user = await findUserByEmail(email);
   if (!user || user.emailVerified) return;
   const token = randomBytes(32).toString("base64url");
   const identifier = JSON.stringify({ purpose: "verify-email", userId: user.id, email: user.email.trim().toLowerCase() });
   await getPrisma().verificationToken.create({ data: { identifier, token: digest(token), expires: new Date(Date.now() + 24 * 60 * 60 * 1000) } });
   // A fragment avoids tokens in access logs and Referer headers. GET never verifies.
-  const link = `${accountOrigin()}/verify-email#${token}`;
+  const link = `${accountOrigin()}/verify-email?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}#${token}`;
   await sendMail({ to: user.email, ...emailVerification(link) });
 }
 
