@@ -8,5 +8,5 @@ export const venueSchema = z.object({
  countryCode: z.string().trim().toUpperCase().refine((value) => !value || isCountryCode(value), "Bitte gib einen zweistelligen Ländercode ein, z. B. DE.").transform((value) => value || null),
 });
 export type VenueValues = z.input<typeof venueSchema>;
-export type VenueState = { success?: boolean; message?: string; errors?: Partial<Record<keyof VenueValues, string[]>> };
+export type VenueState = { success?: boolean; message?: string; errors?: Partial<Record<keyof VenueValues | "staffEmail", string[]>> };
 export type VenueRow = z.output<typeof venueSchema> & { id: string; number: number; rating: RatingSummary; _count: { events: number; suggestedForSeries: number } };

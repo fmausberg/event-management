@@ -62,6 +62,13 @@ function VenueForm({ slug, row, allowedCountryCodes, onSaved, onCancel }: { allo
     {row?.countryCode && !allowedCountryCodes.includes(row.countryCode) && <p className="mt-2 text-xs text-amber-700">Das bisherige Land ({row.countryCode}) ist nicht steuerlich gepflegt. Bitte ein verfügbares Land auswählen oder den Admin kontaktieren.</p>}
     {state.errors?.countryCode && <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-300">{state.errors.countryCode.join(" ")}</p>}
    </div>
+   {!row && <div className="space-y-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+    <h3 className="font-semibold">Ortsteam</h3>
+    <p id="venue-staff-help" className="text-xs text-zinc-500">Trage mindestens eine ortsverantwortliche Person ein. Sie wird dem Ortsteam zugeordnet und per E-Mail benachrichtigt. Ein bestehender Account ist nicht erforderlich. Weitere Personen kannst du nach dem Erstellen hinzufügen.</p>
+    <label htmlFor="venue-staffEmail" className="block text-sm">E-Mail-Adresse der ortsverantwortlichen Person<span aria-hidden="true" className="ml-1 text-xs text-red-600 dark:text-red-400">*</span><span className="sr-only"> (Pflichtfeld)</span></label>
+    <input id="venue-staffEmail" name="staffEmail" type="email" required maxLength={254} aria-invalid={!!state.errors?.staffEmail} aria-describedby={`venue-staff-help${state.errors?.staffEmail ? " error-staffEmail" : ""}`} className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 dark:border-zinc-700" />
+    {state.errors?.staffEmail && <p id="error-staffEmail" role="alert" className="text-xs text-red-700 dark:text-red-300">{state.errors.staffEmail.join(" ")}</p>}
+   </div>}
   </fieldset>
   {state.message && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{state.message}</p>}
   <div className="flex gap-3"><button disabled={pending} className={primary}>{pending ? "Wird gespeichert …" : "Speichern"}</button><button type="button" disabled={pending} data-discard-changes onClick={onCancel} className="text-sm underline">Abbrechen</button></div>

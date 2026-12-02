@@ -7,19 +7,24 @@ import { venueSchema } from "@/lib/venues/validation";
 const { auth, db } = vi.hoisted(() => ({ auth: vi.fn(), db: {
  $transaction: vi.fn(), companyTaxRule: { findUnique: vi.fn(), findMany: vi.fn() },
  eventReview: { groupBy: vi.fn() },
- user: { findUnique: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() },
+ user: { findUnique: vi.fn(), findMany: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() },
+ venueStaff: { create: vi.fn() },
  venue: { findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
 } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
+vi.mock("@/lib/mail/assignment", () => ({ notifyAssignment: vi.fn().mockResolvedValue({ success: true, message: "Benachrichtigung wurde gesendet." }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("LOGIN"); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
-const values = { name: " Studio ", addressLine1: " Street 1 ", addressLine2: "", postalCode: "01234", city: "Berlin", countryCode: "de" };
+const values = { name: " Studio ", addressLine1: " Street 1 ", addressLine2: "", postalCode: "01234", city: "Berlin", countryCode: "de", staffEmail: " Team@example.com " };
 function form(overrides: Record<string,string> = {}) { const data = new FormData(); Object.entries({ ...values, ...overrides }).forEach(([key,value]) => data.set(key,value)); return data; }
 beforeEach(() => {
  vi.resetAllMocks(); db.$transaction.mockImplementation(async work => work(db)); db.companyTaxRule.findUnique.mockResolvedValue({ id: "tax-rule" }); db.companyTaxRule.findMany.mockResolvedValue([{ countryCode: "DE" }, { countryCode: "AT" }]); auth.mockResolvedValue({ user: { id: "actor" } }); db.user.findUnique.mockResolvedValue({ role: "ADMIN" });
  db.eventReview.groupBy.mockResolvedValue([]);
+ db.user.findMany.mockResolvedValue([]);
+ db.venue.create.mockResolvedValue({ id: "venue-id" });
+ db.venueStaff.create.mockResolvedValue({ id: "staff-id" });
  db.company.findUnique.mockResolvedValue({ id: "company-id", slug: "yoga", name: "Yoga" });
  db.venue.findMany.mockResolvedValue([]);
  db.venue.updateMany.mockResolvedValue({ count: 1 }); db.venue.deleteMany.mockResolvedValue({ count: 1 });
@@ -27,6 +32,17 @@ beforeEach(() => {
 it("creates with trusted company and normalized address", async () => {
  expect((await saveVenue("yoga", null, {}, form({ companyId: "foreign", createdById: "foreign" }))).success).toBe(true);
  expect(db.venue.create).toHaveBeenCalledWith({ data: expect.objectContaining({ name: "Studio", companyId: "company-id", addressLine1: "Street 1", countryCode: "DE", postalCode: "01234", addressLine2: null }) });
+ expect(db.venueStaff.create).toHaveBeenCalledWith({ data: { venueId: "venue-id", email: "team@example.com", userId: null, assignedById: "actor" } });
+});
+it.each(["", "invalid"])("rejects creation without a valid initial team contact: %j", async (staffEmail) => {
+ const result = await saveVenue("yoga", null, {}, form({ staffEmail }));
+ expect(result.errors?.staffEmail).toBeDefined();
+ expect(db.venue.create).not.toHaveBeenCalled();
+});
+it("links the initial team contact to a verified account", async () => {
+ db.user.findMany.mockResolvedValue([{ id: "contact-id", emailVerified: new Date() }]);
+ expect((await saveVenue("yoga", null, {}, form())).success).toBe(true);
+ expect(db.venueStaff.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: "contact-id" }) });
 });
 it("scopes updates and deletes to company and preserves events", async () => {
  await saveVenue("yoga", "series-1", {}, form());

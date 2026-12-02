@@ -58,11 +58,16 @@ export async function removeVenueStaff(slug: string, venueId: string, id: string
  return withSessionAudit("company/venues.removeVenueStaff", async () => {
   try {
    const db = await access(slug, venueId);
-   await db.$transaction(async tx => {
+   const result = await db.$transaction(async tx => {
+    if (await tx.venueStaff.count({ where: { venueId } }) <= 1) {
+     return { message: "Mindestens eine ortsverantwortliche Person muss im Ortsteam bleiben. Füge zuerst eine weitere Person hinzu." };
+    }
     await tx.venueStaff.deleteMany({ where: { id, venueId } });
     const pending = await tx.event.findMany({ where: { venueId, status: { in: ["PENDING_TRAINER_CONFIRMATION", "PENDING_VENUE_CONFIRMATION"] } }, select: { id: true } });
     for (const event of pending) await synchronizeTrainerConfirmation(tx, event.id);
+    return { success: true };
    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+   if (!result.success) return result;
    await deliverPendingVenueConfirmations();
    revalidatePath("/account/eventmanagement");
    revalidatePath("/company/[companyKey]", "layout");
