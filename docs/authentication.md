@@ -70,8 +70,9 @@ Nicht pauschal für beliebige eingehende Hosts aktivieren.
 
 E-Mail-Verifizierung ist implementiert und Voraussetzung für gültige Sitzungen.
 Details zu Tokenlaufzeit, Bestätigung und Zuordnungen stehen in
-[Verifizierung](email-verification.md). Passwort-Reset und eine Oberfläche zur
-bewussten Kontoverknüpfung sind nicht implementiert.
+[Verifizierung](email-verification.md). Passwort-Reset ist unter
+[Passwort-Reset](password-reset.md) dokumentiert. Eine Oberfläche zur bewussten
+Kontoverknüpfung ist nicht implementiert.
 
 `components/session-activity.tsx` erneuert aktive Sitzungen über
 `/api/auth/session`: bei Seitenaufruf oder Aktivität im sichtbaren Tab, höchstens

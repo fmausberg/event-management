@@ -7,6 +7,13 @@ export const emailSchema = z.string({ error: "Bitte gib deine E-Mail-Adresse ein
 // Only require a value; passwords have no length or character-composition policy.
 const passwordSchema = z.string({ error: "Bitte gib dein Passwort ein." }).min(1, "Bitte gib dein Passwort ein.");
 
+export const resetPasswordSchema = z.object({
+  password: passwordSchema,
+  confirmPassword: z.string({ error: "Bitte wiederhole dein Passwort." }),
+}).refine(data => data.password === data.confirmPassword, {
+  path: ["confirmPassword"], message: "Die Passwörter stimmen nicht überein.",
+});
+
 export const loginSchema = z.object({ email: z.union([z.literal("admin"), emailSchema]), password: passwordSchema });
 export const registerSchema = loginSchema.extend({
   email: emailSchema,

@@ -4,6 +4,7 @@ import { getUsersForAdmin } from "@/lib/users/admin-data";
 import { AccountStatusTag } from "@/components/account-status-tag";
 
 import { RoleSwitch } from "./_components/role-switch";
+import { PasswordResetButton } from "./_components/password-reset-button";
 
 export const metadata = { title: "User-Übersicht" };
 
@@ -31,7 +32,7 @@ export default async function AdminUsersPage() {
             <td className="px-4 py-3"><div className="flex items-center gap-2">{user.email}<AccountStatusTag status={user.emailVerified ? "verified" : "not verified"} /></div></td>
             <td className="whitespace-nowrap px-4 py-3 tabular-nums">{user.redeemedTickets} / {user.purchasedTickets}</td>
             <td className="px-4 py-3">{user.companies.join(", ") || "–"}</td>
-            <td className="px-4 py-3"><RoleSwitch userId={user.id} email={user.email} role={user.role} /></td>
+            <td className="px-4 py-3"><div className="space-y-3"><RoleSwitch userId={user.id} email={user.email} role={user.role} /><PasswordResetButton userId={user.id} /></div></td>
           </tr>)}
           {users.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-zinc-500">Es gibt noch keine User auf der Plattform.</td></tr>}
         </tbody>

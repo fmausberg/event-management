@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { login, register } from "@/app/(auth)/actions";
 import type { AuthFormState } from "@/lib/auth/validation";
 
@@ -28,6 +29,7 @@ export function AuthForm({ mode, returnTo = "/account" }: { mode: "login" | "reg
           {state.errors?.[field.name] && <p id={`${field.name}-error`} role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{state.errors[field.name]?.join(" ")}</p>}
         </div>
       ))}
+      {!registering && <Link href="/forgot-password" className="block text-sm text-primary-700 underline dark:text-primary-300">Passwort vergessen?</Link>}
       <button disabled={pending} className="w-full rounded-lg bg-zinc-900 px-4 py-3 font-medium text-white hover:bg-zinc-700 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">
         {pending ? "Bitte warten …" : registering ? "Konto erstellen" : "Anmelden"}
       </button>
