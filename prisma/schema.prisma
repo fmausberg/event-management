@@ -247,6 +247,7 @@ model User {
   // Auth: null passwordHash supports existing users and OAuth-only accounts.
 
   passwordHash  String?
+  passwordReset PasswordResetToken?
 
   emailVerified DateTime?
 
@@ -347,6 +348,16 @@ model Session {
 }
 
 
+
+model PasswordResetToken {
+  userId String @id
+  digest String @unique
+  email String
+  expiresAt DateTime
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([expiresAt])
+}
 
 model VerificationToken {
 

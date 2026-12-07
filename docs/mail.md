@@ -1,5 +1,8 @@
 # Mailversand
 
+Passwort-Reset-Mails verwenden das gemeinsame Mailmodul mit Text und HTML.
+Ablauf, Sicherheit und Deployment: [Passwort-Reset](password-reset.md).
+
 Bewertungseinladungen nach eingelöster Teilnahme nutzen ebenfalls die bestehende
 Mail-Outbox und den Reconciliation-Job. Ablauf, Linkschutz und Deployment:
 [Eventbewertungen](event-reviews.md).
