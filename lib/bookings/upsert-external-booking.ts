@@ -12,6 +12,9 @@ export interface UpsertExternalBookingInput {
   bookedAt: Date;
   customerName?: string | null;
   customerEmail?: string | null;
+  /** CSV imports only: original export row(s) and the import protocol entry. */
+  importData?: Prisma.InputJsonValue;
+  importId?: string;
 }
 
 function validate(input: UpsertExternalBookingInput) {
@@ -34,8 +37,9 @@ function validate(input: UpsertExternalBookingInput) {
 /** Allows a complete provider snapshot to commit atomically in its caller's transaction. */
 export async function upsertExternalBookingInTransaction(tx: Prisma.TransactionClient, input: UpsertExternalBookingInput, options: { notifyCompany?: boolean; requireNoTickets?: boolean } = {}) {
   validate(input);
-  const { eventId, platform, externalBookingId, quantity, status, bookedAt, customerName, customerEmail } = input;
-  const contact = { ...(customerName === undefined ? {} : { customerName }), ...(customerEmail === undefined ? {} : { customerEmail }) };
+  const { eventId, platform, externalBookingId, quantity, status, bookedAt, customerName, customerEmail, importData, importId } = input;
+  const contact = { ...(customerName === undefined ? {} : { customerName }), ...(customerEmail === undefined ? {} : { customerEmail }),
+    ...(importData === undefined ? {} : { importData }), ...(importId === undefined ? {} : { importId }) };
   const existing = await tx.booking.findUnique({ where: { platform_externalBookingId: { platform, externalBookingId } }, select: { id: true } });
   // One unique key drives both insert and update, including cancellation/reinstatement.
   const booking = await tx.booking.upsert({
