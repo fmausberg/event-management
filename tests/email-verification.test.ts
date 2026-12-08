@@ -7,8 +7,8 @@ import { sendMail } from "@/lib/mail";
 const { db } = vi.hoisted(() => ({ db: {
   $transaction: vi.fn(), user: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   verificationToken: { create: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn() },
-  booking: { updateMany: vi.fn() },
-  companyMembership: { updateMany: vi.fn() }, eventStaff: { updateMany: vi.fn() }, venueStaff: { updateMany: vi.fn() }, trainer: { findMany: vi.fn(), updateMany: vi.fn() },
+  booking: { updateMany: vi.fn(), findFirst: vi.fn() },
+  companyMembership: { updateMany: vi.fn(), findFirst: vi.fn() }, eventStaff: { updateMany: vi.fn(), findFirst: vi.fn() }, venueStaff: { updateMany: vi.fn(), findFirst: vi.fn() }, trainer: { findMany: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
 } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
@@ -18,6 +18,8 @@ const token = "a".repeat(43);
 beforeEach(() => {
   vi.resetAllMocks();
   db.$transaction.mockImplementation((fn) => fn(db));
+  // Default: something is claimable, so the claim transaction runs.
+  for (const model of [db.booking, db.companyMembership, db.eventStaff, db.venueStaff, db.trainer]) model.findFirst.mockResolvedValue({ id: "claimable" });
   db.user.findUnique.mockResolvedValue(user); db.user.findMany.mockResolvedValue([user]);
   db.trainer.findMany.mockResolvedValue([{ id: "trainer-a", companyId: "company-a", userId: null }, { id: "trainer-b", companyId: "company-b", userId: null }]);
   db.verificationToken.deleteMany.mockResolvedValue({ count: 1 });
@@ -52,6 +54,12 @@ it("atomically claims all four assignment types using the verified database iden
   expect(db.companyMembership.updateMany.mock.calls[0][0].where.status).toEqual({ in: ["ACTIVE", "INVITED"] });
   expect(db.trainer.updateMany.mock.calls[0][0].where).not.toHaveProperty("companyId");
   expect(db.trainer.updateMany.mock.calls[0][0].where.id.in).toEqual(["trainer-a", "trainer-b"]);
+});
+it("skips the serializable claim transaction when nothing is claimable", async () => {
+  for (const model of [db.booking, db.companyMembership, db.eventStaff, db.venueStaff, db.trainer]) model.findFirst.mockResolvedValue(null);
+  await claimMemberships(user);
+  expect(db.$transaction).not.toHaveBeenCalled();
+  expect(db.booking.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { customerEmail: { equals: "ada@example.com", mode: "insensitive" }, userId: null } }));
 });
 it("skips ambiguous trainer profiles within one company", async () => {
   db.trainer.findMany.mockResolvedValue([{ id: "one", companyId: "company-a", userId: null }, { id: "two", companyId: "company-a", userId: null }]);

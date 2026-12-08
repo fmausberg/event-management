@@ -515,6 +515,8 @@ model Booking {
   reservedUntil     DateTime?
   // Original export row(s) keyed by the export's column headers; set by CSV imports.
   importData        Json?
+  // Answer to "Wie bist du auf uns aufmerksam geworden?" after Stripe checkout (or {skipped: true}).
+  attribution       Json?
 
   // n:1 Relationen
   // CSV import that last wrote this booking.
