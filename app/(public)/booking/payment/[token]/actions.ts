@@ -50,7 +50,10 @@ export async function submitAttribution(token: string, _previous: AttributionSta
   else {
     const parsed = readAttributionForm(form);
     if (!parsed.success) return { message: parsed.error.issues[0].message };
-    attribution = { version: 1, answeredAt: new Date().toISOString(), ...parsed.data, partnerAccount: parsed.data.source === "INSTAGRAM_PARTNER" ? parsed.data.partnerAccount : null };
+    // Detail fields only count for their own option (a hidden field may still hold text from an earlier choice).
+    attribution = { version: 1, answeredAt: new Date().toISOString(), ...parsed.data,
+      partnerAccount: parsed.data.source === "INSTAGRAM_PARTNER" ? parsed.data.partnerAccount : null,
+      referrerName: parsed.data.source === "FRIENDS" ? parsed.data.referrerName : null };
   }
   // Answer once: a reload or second tab must not overwrite the first answer.
   await db.booking.updateMany({ where: { id: bookingId, attribution: { equals: Prisma.DbNull } }, data: { attribution } });

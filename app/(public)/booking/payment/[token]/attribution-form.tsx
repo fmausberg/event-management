@@ -20,6 +20,9 @@ export function AttributionForm({ token }: { token: string }) {
       {source === "INSTAGRAM_PARTNER" && <label className="block">Welcher Account? <span className="text-sm text-zinc-500">(optional)</span>
         <input name="partnerAccount" maxLength={100} placeholder="@studio-name" className={field} />
       </label>}
+      {source === "FRIENDS" && <label className="block">Wie schön! Möchtest du uns den Namen deines Freundes oder deiner Freundin nennen? <span className="text-sm text-zinc-500">(optional)</span>
+        <input name="referrerName" maxLength={100} autoComplete="off" className={field} />
+      </label>}
       <label className="block">Möchtest du uns noch etwas mitteilen? <span className="text-sm text-zinc-500">(optional)</span>
         <textarea name="comment" maxLength={1000} rows={3} className={field} />
       </label>
