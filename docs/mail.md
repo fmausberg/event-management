@@ -75,10 +75,12 @@ Testadresse setzen.
 
 Für Testzwecke `MAIL_TEST_RECIPIENT="test@example.com"` setzen: Alle über das
 Modul versendeten Mails gehen ausschließlich an diese Adresse statt an den
-ursprünglichen Empfänger. Der Footer nennt den ursprünglich vorgesehenen
+ursprünglichen Empfänger. Mehrere Testadressen werden durch Komma getrennt
+(`MAIL_TEST_RECIPIENT="a@example.com,b@example.com"`); jede Mail geht dann
+einmal gemeinsam an alle. Der Footer nennt den ursprünglich vorgesehenen
 Empfänger; der Betreff bleibt unverändert. Eine leere oder
 nicht gesetzte Variable verwendet die echten Empfänger. Leerzeichen werden
-entfernt; eine ungültige Testadresse blockiert den Versand, statt auf echte
+entfernt; ist eine der Testadressen ungültig, wird der Versand blockiert, statt auf echte
 Empfänger zurückzufallen. Nach Änderungen Server bzw. App-Container neu starten.
 
 ```ts
