@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { queueCancellationMail, deliverCancellationMails } from "@/lib/cancellations/mail";
 import { decryptPaymentMail, encryptPaymentMail } from "@/lib/payments/mail";
 import type { Prisma } from "@prisma/client";
+import type { CompanyMessage } from "@/lib/companies/notifications";
 
 const { db, sendMail } = vi.hoisted(() => ({ sendMail: vi.fn(), db: {
   cancellationRequest: { findUniqueOrThrow: vi.fn() }, companyMembership: { findMany: vi.fn() },
@@ -23,7 +24,7 @@ it("notifies active, verified company members who opted in and encrypts the outb
   expect(db.cancellationMail.upsert).toHaveBeenCalledTimes(1);
   const queued = db.cancellationMail.upsert.mock.calls[0][0];
   expect(queued.create.encryptedMessage).not.toContain("admin@example.com");
-  const message = decryptPaymentMail(queued.create.encryptedMessage);
+  const message: CompanyMessage = decryptPaymentMail(queued.create.encryptedMessage);
   expect(message.to).toBe("admin@example.com");
   expect(message.companyNotification).toEqual({ companyId: "company", type: "notifyCancellationRequests" });
 });
@@ -37,7 +38,7 @@ it("does not leak internal decision notes to the customer and deduplicates notic
   const messages = calls.slice(0, 2).map((args) => decryptPaymentMail(args.create.encryptedMessage));
   for (const message of messages) expect(message.text).not.toContain("never expose");
   const customer = calls.find((args) => decryptPaymentMail(args.create.encryptedMessage).to === "owner@example.com")!;
-  const message = decryptPaymentMail(customer.create.encryptedMessage);
+  const message: CompanyMessage = decryptPaymentMail(customer.create.encryptedMessage);
   expect(message.customerNotification).toBe(true); expect(message.companyNotification).toBeUndefined();
   expect(message.text).toContain("abgelehnt"); expect(customer.update).toEqual({});
 });

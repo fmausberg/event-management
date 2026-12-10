@@ -85,7 +85,7 @@ it("asks once for optional fields across the whole batch before resubmitting pub
   expect(host.textContent).toContain("2 Veranstaltungen sind bereit zur Veröffentlichung");
   expect(saveEvent).toHaveBeenCalledOnce();
   expect(router.replace).not.toHaveBeenCalled();
-  await act(async () => [...host.querySelectorAll('dialog[aria-labelledby="publish-confirm-title"] button')].find(button => button.textContent === "Veröffentlichungsprozess starten")!.click());
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('dialog[aria-labelledby="publish-confirm-title"] button')].find(button => button.textContent === "Veröffentlichungsprozess starten")!.click());
   expect(saveEvent).toHaveBeenCalledTimes(2);
   expect(vi.mocked(saveEvent).mock.calls[1][3].get("confirmMissingOptional")).toBe("yes");
   expect(router.replace).toHaveBeenCalledExactlyOnceWith("/company/studio/events");
