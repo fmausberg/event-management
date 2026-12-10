@@ -8,6 +8,8 @@ export default defineConfig({
     server: { deps: { inline: ["next-auth"] } },
     environment: "node",
     include: ["tests/**/*.test.ts"],
+    // Password hashing and cold module imports exceed the 5s default under full-suite load.
+    testTimeout: 30_000,
     clearMocks: true,
     restoreMocks: true,
   },

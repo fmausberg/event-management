@@ -14,11 +14,13 @@ const { db, state } = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn(),
     event: { findUniqueOrThrow: vi.fn(), findMany: vi.fn() },
-    booking: { aggregate: vi.fn(), groupBy: vi.fn(), upsert: vi.fn() },
+    booking: { aggregate: vi.fn(), groupBy: vi.fn(), findUnique: vi.fn(), upsert: vi.fn() },
     platformEvent: { findMany: vi.fn(), update: vi.fn() },
   },
 }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
+vi.mock("@/lib/companies/notifications", () => ({ queueBookingNotification: vi.fn() }));
+import { queueBookingNotification } from "@/lib/companies/notifications";
 
 const input: UpsertExternalBookingInput = {
   eventId: "event-1",
@@ -44,6 +46,11 @@ beforeEach(() => {
         .reduce((sum, booking) => sum + booking.quantity, 0) || null,
     },
   }));
+  db.booking.findUnique.mockImplementation(async ({ where }: { where: { platform_externalBookingId: Pick<UpsertExternalBookingInput, "platform" | "externalBookingId"> } }) => {
+    const key = where.platform_externalBookingId;
+    const existing = state.bookings.find((booking) => booking.platform === key.platform && booking.externalBookingId === key.externalBookingId);
+    return existing ? { id: existing.id } : null;
+  });
   db.booking.upsert.mockImplementation(async (args: {
     where: { platform_externalBookingId: Pick<UpsertExternalBookingInput, "platform" | "externalBookingId"> };
     create: UpsertExternalBookingInput;
@@ -80,6 +87,9 @@ describe("central capacity and booking imports", () => {
     const repeated = await upsertExternalBooking(input);
     expect(repeated.id).toBe(first.id);
     expect(state.bookings).toHaveLength(1);
+    // Only the first import of a confirmed booking notifies the company.
+    expect(queueBookingNotification).toHaveBeenCalledTimes(1);
+    expect(queueBookingNotification).toHaveBeenCalledWith(db, first.id);
     await upsertExternalBooking({ ...input, quantity: 3 });
     expect((await getEventCapacity(input.eventId)).remainingSeats).toBe(27);
     await upsertExternalBooking({ ...input, quantity: 3, status: "CANCELLED" });

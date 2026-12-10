@@ -1,9 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getEventTickets } from "@/lib/tickets/management";
 import { redeemCompanyTicket } from "@/app/company/[companyKey]/events/[eventId]/tickets/actions";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import Page from "@/app/company/[companyKey]/events/[eventId]/tickets/page";
+import { TicketsTable } from "@/app/company/[companyKey]/events/[eventId]/tickets/tickets-table";
 const { access, event, tickets, update } = vi.hoisted(() => ({ update: vi.fn(), access: vi.fn(), event: vi.fn(), tickets: vi.fn() }));
 const { member, reviews } = vi.hoisted(() => ({ member: vi.fn(), reviews: vi.fn() }));
 vi.mock("server-only", () => ({}));
@@ -12,6 +14,8 @@ vi.mock("@/lib/tickets/access", () => ({ requireEventTicketAccess: access }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => ({ companyMembership: { findUnique: member }, eventReview: { findMany: reviews }, event: { findFirst: event }, ticket: { findMany: tickets, updateMany: update } }) }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, redirect: () => { throw new Error("LOGIN"); } }));
 const props = { params: Promise.resolve({ companyKey: "yoga", eventId: "event" }) };
+// Review status is only loaded for the event detail ticket section (includeReviews = true).
+const reviewTable = async () => renderToStaticMarkup(createElement(TicketsTable, { result: await getEventTickets("yoga", "event", true) }));
 beforeEach(() => { vi.resetAllMocks(); access.mockResolvedValue({ actor: "actor", company: { id: "company", name: "Studio" }, event: { id: "event", name: "Yoga", beginsAt: new Date("2026-10-16T15:30Z"), status: "PUBLISHED" } }); event.mockResolvedValue({ id: "event", name: "Yoga", beginsAt: new Date("2026-10-16T15:30Z"), status: "PUBLISHED" }); tickets.mockResolvedValue([]); });
 it("scopes the event and tickets to the authorized company", async () => {
  await getEventTickets("yoga", "event");
@@ -29,13 +33,13 @@ it.each(["COMPANY_USER", "COMPANY_ADMIN"])("shows review status and resend contr
  member.mockResolvedValue({ role, status: "ACTIVE" });
  reviews.mockResolvedValue([{ recipientEmail: "holder@example.com", status: "COMPLETED", overallRating: 5, submittedAt: new Date(), sentAt: new Date() }]);
  tickets.mockResolvedValue([{ id: "ticket", number: 1, status: "VALID", checkedInAt: new Date(), booking: { number: 1, status: "CONFIRMED", customerEmail: "Holder@Example.com" } }]);
- const html = renderToStaticMarkup(await Page(props));
+ const html = await reviewTable();
  expect(html).toContain("Abgegeben"); expect(html).toContain("Bewertungsaufforderung senden");
  expect(html).toContain("Bewertung bereits abgegeben.");
 });
 it("never reads review status for staff without active company membership", async () => {
  member.mockResolvedValue(null);
- const html = renderToStaticMarkup(await Page(props));
+ const html = await reviewTable();
  expect(html).not.toContain("Bewertungsaufforderung"); expect(reviews).not.toHaveBeenCalled();
 });
 it("redeems only unused valid tickets in the authorized company and event", async () => {

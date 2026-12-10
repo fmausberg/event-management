@@ -42,7 +42,7 @@ it("separates week, venue and status groups for the active sort", async () => {
 
   await act(async () => header("Beginn").click());
   expect(secondRow().className).toContain("border-t-2");
-  await act(async () => header("Orte").click());
+  await act(async () => header("Ort(Trainer)").click());
   expect(secondRow().className).toContain("border-t-2");
   await act(async () => header("Status").click());
   expect(secondRow().className).toContain("border-t-2");
@@ -60,7 +60,7 @@ it("shows placeholders for empty weeks when sorting by beginning", async () => {
 
   await act(async () => beginningHeader.click());
   expect([...host.querySelectorAll("tbody tr")].filter(tableRow => tableRow.textContent?.includes("keine Veranstaltungen"))).toHaveLength(1);
-  expect(host.querySelector("tbody td[colspan='10']")?.textContent).toMatch(/^KW \d+\/2099 · keine Veranstaltungen$/);
+  expect(host.querySelector("tbody td[colspan='9']")?.textContent).toMatch(/^KW \d+\/2099 · keine Veranstaltungen$/);
 
   await act(async () => beginningHeader.click());
   expect([...host.querySelectorAll("tbody tr")].filter(tableRow => tableRow.textContent?.includes("keine Veranstaltungen"))).toHaveLength(1);

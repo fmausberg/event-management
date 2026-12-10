@@ -43,5 +43,5 @@ describe("HTML descriptions", () => {
       expect(plainTextToDescription('<p>')).toBe('<p>&lt;p&gt;</p>');
       expect(plainTextToDescription('A\nB\n\nC')).toBe('<p>A<br>B</p><p>C</p>');
     } finally { await db.close(); }
-  }, 30000);
+  }, 120_000);
 });

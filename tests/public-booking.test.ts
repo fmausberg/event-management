@@ -15,7 +15,8 @@ import { ensureCheckout } from "@/lib/payments/checkout";
 vi.mock("@/lib/payments/connect", () => ({ refreshConnectAccount: vi.fn() }));
 vi.mock("@/lib/payments/checkout", () => ({ ensureCheckout: vi.fn() }));
 vi.mock("@/lib/mail", () => ({ sendMail: vi.fn() }));
-const { auth, db, rate } = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), db: { event: { findFirst: vi.fn() }, booking: { findUnique: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() }, bookingPrice: { create: vi.fn() }, payment: { findUniqueOrThrow: vi.fn(), create: vi.fn() }, ticket: { createMany: vi.fn() }, ticketMail: { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() }, $transaction: vi.fn() } }));
+const { auth, db, rate } = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), db: { event: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, companyTaxRule: { findUnique: vi.fn() }, booking: { findUnique: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() }, bookingPrice: { create: vi.fn() }, payment: { findUniqueOrThrow: vi.fn(), create: vi.fn() }, ticket: { createMany: vi.fn() }, ticketMail: { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() }, $transaction: vi.fn() } }));
+vi.mock("@/lib/companies/notifications", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/companies/notifications")>(), queueBookingNotification: vi.fn() }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
@@ -32,7 +33,11 @@ beforeEach(() => {
 
  vi.stubEnv("AUTH_URL", "https://events.example.com");
  vi.resetAllMocks(); auth.mockResolvedValue(null); vi.stubEnv("AUTH_SECRET", "test-only-booking-secret");
- rate.mockResolvedValue(true); db.event.findFirst.mockResolvedValue(event); db.booking.findUnique.mockResolvedValue(null);
+ rate.mockResolvedValue(true); db.event.findFirst.mockResolvedValue(event);
+ // Tax snapshot inputs: German venue with a 19 % company rule.
+ db.event.findUniqueOrThrow.mockResolvedValue({ companyId: "company-1", taxRateOverride: null, venue: { companyId: "company-1", countryCode: "DE" }, eventSeries: null });
+ db.company.findUniqueOrThrow.mockResolvedValue({ isSmallBusiness: false });
+ db.companyTaxRule.findUnique.mockResolvedValue({ rate: new Prisma.Decimal(19) }); db.booking.findUnique.mockResolvedValue(null);
  db.booking.aggregate.mockResolvedValue({ _sum: { quantity: 3 } }); db.booking.create.mockResolvedValue({ number: 42 });
  db.ticketMail.create.mockImplementation(async ({ data }) => ({ id: "mail-1", ...data }));
  db.ticketMail.updateMany.mockResolvedValue({ count: 1 });
@@ -137,7 +142,7 @@ it("rolls back free booking and tickets if initial outbox insertion fails", asyn
  let persisted = { bookings: 0, tickets: 0, mails: 0 };
  db.$transaction.mockImplementation(async (callback) => {
   const staged = { ...persisted };
-  const tx = { bookingPrice: db.bookingPrice, event: db.event, booking: { ...db.booking, create: vi.fn(async () => { staged.bookings++; return { number: 42 }; }) },
+  const tx = { bookingPrice: db.bookingPrice, event: db.event, company: db.company, companyTaxRule: db.companyTaxRule, booking: { ...db.booking, create: vi.fn(async () => { staged.bookings++; return { number: 42 }; }) },
    ticket: { createMany: vi.fn(async ({ data }) => { staged.tickets += data.length; }) },
    ticketMail: { create: vi.fn(async () => { staged.mails++; throw new Error("outbox write failed"); }) },
   };
@@ -190,7 +195,7 @@ it("propagates ticket failures out of the transaction and permits a clean retry"
  let committed: { booking: boolean; tickets: number } = { booking: false, tickets: 0 };
  const failure = new Error("ticket insert failed");
  const tx = {
-  event: db.event, bookingPrice: db.bookingPrice,
+  event: db.event, bookingPrice: db.bookingPrice, company: db.company, companyTaxRule: db.companyTaxRule,
   booking: { update: db.booking.update, findUnique: db.booking.findUnique, aggregate: db.booking.aggregate, create: vi.fn() },
   ticket: { createMany: vi.fn() },
   ticketMail: { create: vi.fn().mockResolvedValue({ id: "mail-1" }) },
@@ -263,7 +268,7 @@ it("renders event details, booking form and sold-out state without exposing cust
  const props = { params: Promise.resolve({ companySlug: "yoga", eventId: "event-1" }) };
  const html = renderToStaticMarkup(await Page(props));
  expect(html).toContain("Yoga"); expect(html).toContain("Jetzt buchen"); expect(html).toContain("7 Plätze verfügbar"); expect(html).toContain("Stripe");
- expect(db.event.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "event-1", status: "PUBLISHED", company: { slug: "yoga" } } }));
+ expect(db.event.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "event-1", status: "PUBLISHED", trainers: { none: { responseStatus: { not: "ACCEPTED" } } }, AND: [{ OR: [{ venueApproval: { is: null } }, { venueApproval: { is: { status: "ACCEPTED" } } }] }], company: { slug: "yoga" } } }));
  db.booking.aggregate.mockResolvedValue({ _sum: { quantity: 10 } });
  expect(renderToStaticMarkup(await Page(props))).toContain("Ausgebucht");
  db.event.findFirst.mockResolvedValue(null);

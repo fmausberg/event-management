@@ -2,7 +2,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { deliverTicketMail, deliverPendingTicketMails, enqueueInitialTicketMail } from "@/lib/tickets/outbox";
 import { encryptPaymentMail } from "@/lib/payments/mail";
 import type { Prisma } from "@prisma/client";
-const { db, sendMail } = vi.hoisted(() => ({ db: { ticketMail: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() } }, sendMail: vi.fn() }));
+const { db, sendMail } = vi.hoisted(() => ({ db: { ticketMail: { updateMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() } }, sendMail: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 vi.mock("@/lib/mail", () => ({ sendMail }));
@@ -53,7 +53,8 @@ it("backs off after failure and retries the exact stored payload", async () => {
   await deliverTicketMail("job"); expect(sendMail).toHaveBeenCalledTimes(1);
   vi.setSystemTime(Date.now() + 30001); await deliverTicketMail("job");
   expect(sendMail.mock.calls[0]).toEqual(sendMail.mock.calls[1]); expect(job.attempts).toBe(2);
-  expect(console.error).toHaveBeenCalledWith("[tickets:outbox] Delivery failed", { id: "job" });
+  expect(console.error).toHaveBeenCalledWith("[mail:outbox] Delivery failed", { id: "job", kind: "ticket" });
+  expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("Immediate Company delivery failed"), expect.anything());
 });
 it("fences stale workers so they cannot overwrite a newer lease", async () => {
   sendMail.mockImplementation(async () => { job.lockToken = "new-worker"; });

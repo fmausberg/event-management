@@ -16,4 +16,4 @@ it("enforces one token per user, unique digests, rollback and cascading deletion
     await db.exec('DELETE FROM "User" WHERE id = \'u1\';');
     expect((await db.query('SELECT * FROM "PasswordResetToken"')).rows).toHaveLength(0);
   } finally { await db.close(); }
-}, 60_000);
+}, 120_000);

@@ -13,7 +13,7 @@ const { auth, db, revalidatePath } = vi.hoisted(() => ({
   db: { venueStaff: { updateMany: vi.fn() }, eventStaff: { updateMany: vi.fn() },
     $transaction: vi.fn(), trainer: { updateMany: vi.fn() },
   user: { findUnique: vi.fn(), findMany: vi.fn() },
-    company: { findUnique: vi.fn() },
+    company: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() }, venue: { findMany: vi.fn() },
     companyMembership: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
   },
 }));
@@ -36,6 +36,8 @@ beforeEach(() => {
   db.user.findUnique.mockResolvedValue({ role: "ADMIN" });
   db.user.findMany.mockResolvedValue([]);
   db.company.findUnique.mockResolvedValue({ id: "company-a", name: "Company A", slug: "studio-berlin" });
+  db.company.findUniqueOrThrow.mockResolvedValue({});
+  db.venue.findMany.mockResolvedValue([]);
   db.companyMembership.findUnique.mockResolvedValue(null);
   db.companyMembership.findFirst.mockResolvedValue(null);
   db.companyMembership.findMany.mockResolvedValue([]);
@@ -54,12 +56,20 @@ describe("company member permissions", () => {
     await expect(requireCompanyAdmin("studio-berlin")).resolves.toBeDefined();
     expect(db.companyMembership.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId_userId: { companyId: "company-a", userId: "actor" } } }));
   });
-  it.each([null, { role: "COMPANY_USER", status: "ACTIVE" }, { role: "COMPANY_ADMIN", status: "SUSPENDED" }, { role: "COMPANY_ADMIN", status: "INVITED" }])("rejects missing or insufficient membership %j on reads and writes", async (membership) => {
+  it.each([null, { role: "COMPANY_ADMIN", status: "SUSPENDED" }, { role: "COMPANY_ADMIN", status: "INVITED" }])("rejects missing or insufficient membership %j on reads and writes", async (membership) => {
     db.user.findUnique.mockResolvedValue({ role: "USER" });
     db.companyMembership.findUnique.mockResolvedValue(membership);
     await expect(getCompanyMembers("studio-berlin")).rejects.toThrow("nicht verwalten");
     expect((await addCompanyMember("studio-berlin", {}, form())).message).toContain("nicht verwalten");
     expect(db.companyMembership.findMany).not.toHaveBeenCalled();
+    expect(db.companyMembership.create).not.toHaveBeenCalled();
+  });
+  it("lets active company users read members without management rights but rejects their writes", async () => {
+    db.user.findUnique.mockResolvedValue({ role: "USER" });
+    db.companyMembership.findUnique.mockResolvedValue({ role: "COMPANY_USER", status: "ACTIVE" });
+    await expect(getCompanyMembers("studio-berlin")).resolves.toMatchObject({ canManage: false, company: { id: "company-a" }, members: [] });
+    expect(db.companyMembership.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: "company-a" } }));
+    expect((await addCompanyMember("studio-berlin", {}, form())).message).toContain("nicht verwalten");
     expect(db.companyMembership.create).not.toHaveBeenCalled();
   });
   it("rejects guests and deleted users", async () => {
