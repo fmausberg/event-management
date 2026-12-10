@@ -161,7 +161,7 @@ export function CompanyBookings({ company, bookings, noteSummaries, now, selecte
 
   return <main className="flex min-w-0 flex-1 flex-col gap-8 bg-zinc-50 p-6 sm:p-10 dark:bg-black">
 
-    <header><h1 className="text-2xl font-semibold">Buchungen</h1><p className="text-sm text-zinc-500">{company.name} · Alle Buchungen der Company</p></header>
+    <header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold">Buchungen</h1><p className="text-sm text-zinc-500">{company.name} · Alle Buchungen der Company</p></div><Link href={`/company/${encodeURIComponent(company.slug)}/bookings/import`} className="rounded-xl border border-zinc-300 px-4 py-3 text-sm font-medium hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-primary-600 dark:border-zinc-600 dark:hover:bg-zinc-800">Buchungen importieren</Link></header>
 
     {selectedBookingId && !bookings.some(row => row.id === selectedBookingId) && <p role="status">Die verlinkte Buchung wurde nicht gefunden.</p>}
 

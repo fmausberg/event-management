@@ -28,8 +28,28 @@ export async function claimVerifiedAssignments(tx: Prisma.TransactionClient, use
   });
 }
 
+/**
+ * Cheap read-only check (a superset of what claimVerifiedAssignments may claim).
+ * Runs on every session check: without it each page view opened a serializable
+ * transaction whose audited updateMany calls lock and snapshot all audited
+ * tables, even when nothing changed.
+ */
+async function hasClaimableAssignments(email: string) {
+  const match = { equals: email.trim().toLowerCase(), mode: "insensitive" as const };
+  const db = getPrisma();
+  const found = await Promise.all([
+    db.booking.findFirst({ where: { customerEmail: match, userId: null }, select: { id: true } }),
+    db.companyMembership.findFirst({ where: { email: match, userId: null, status: { in: ["ACTIVE", "INVITED"] } }, select: { id: true } }),
+    db.venueStaff.findFirst({ where: { email: match, userId: null }, select: { id: true } }),
+    db.eventStaff.findFirst({ where: { email: match, userId: null }, select: { id: true } }),
+    db.trainer.findFirst({ where: { email: match, userId: null }, select: { id: true } }),
+  ]);
+  return found.some(Boolean);
+}
+
 export async function claimMemberships(user: { id: string; email: string; emailVerified: Date | null }) {
   if (!user.emailVerified) return;
+  if (!await hasClaimableAssignments(user.email)) return;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await getPrisma().$transaction((tx) => claimVerifiedAssignments(tx, user.id), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

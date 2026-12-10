@@ -230,7 +230,7 @@ export async function bookPublicEvent(slug: string, eventId: string, _previous: 
 
                 metadata: { paymentId, bookingPriceVersion: "1", pilotTaxStatus: "pending" }, payment_intent_data: { metadata: { paymentId } },
 
-                expires_at: expiresAt, success_url: returnUrl, cancel_url: returnUrl,
+                expires_at: expiresAt, success_url: returnUrl, cancel_url: `${returnUrl}?checkout=cancelled`,
 
                 // Order discount may not divide evenly by ticket count: one booking line.
 
