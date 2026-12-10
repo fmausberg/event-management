@@ -17,21 +17,29 @@ beforeEach(() => {
   db.cancellationMail.updateMany.mockResolvedValue({ count: 1 });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-it("notifies active company admins and encrypts the outbox", async () => {
+it("notifies active, verified company members who opted in and encrypts the outbox", async () => {
   await queueCancellationMail(db as unknown as Prisma.TransactionClient, "request", "requested");
-  expect(db.companyMembership.findMany).toHaveBeenCalledWith({ where: { companyId: "company", role: "COMPANY_ADMIN", status: "ACTIVE" }, include: { user: true } });
+  expect(db.companyMembership.findMany).toHaveBeenCalledWith({ where: { companyId: "company", status: "ACTIVE", notifyCancellationRequests: true, user: { is: { emailVerified: { not: null } } } }, select: { user: { select: { email: true } } } });
+  expect(db.cancellationMail.upsert).toHaveBeenCalledTimes(1);
   const queued = db.cancellationMail.upsert.mock.calls[0][0];
   expect(queued.create.encryptedMessage).not.toContain("admin@example.com");
-  expect(decryptPaymentMail(queued.create.encryptedMessage).to).toBe("admin@example.com");
+  const message = decryptPaymentMail(queued.create.encryptedMessage);
+  expect(message.to).toBe("admin@example.com");
+  expect(message.companyNotification).toEqual({ companyId: "company", type: "notifyCancellationRequests" });
 });
 it("does not leak internal decision notes to the customer and deduplicates notices", async () => {
   await queueCancellationMail(db as unknown as Prisma.TransactionClient, "request", "rejected");
   await queueCancellationMail(db as unknown as Prisma.TransactionClient, "request", "rejected");
-  const first = db.cancellationMail.upsert.mock.calls[0][0];
-  expect(first.where.id).toBe(db.cancellationMail.upsert.mock.calls[1][0].where.id);
-  const message = decryptPaymentMail(first.create.encryptedMessage);
-  expect(message.to).toBe("owner@example.com"); expect(message.text).not.toContain("never expose");
-  expect(message.text).toContain("abgelehnt"); expect(first.update).toEqual({});
+  // Each call queues one notice for the opted-in company member and one for the customer.
+  const calls = db.cancellationMail.upsert.mock.calls.map(([args]) => args);
+  expect(calls).toHaveLength(4);
+  expect(calls.slice(2).map((args) => args.where.id)).toEqual(calls.slice(0, 2).map((args) => args.where.id));
+  const messages = calls.slice(0, 2).map((args) => decryptPaymentMail(args.create.encryptedMessage));
+  for (const message of messages) expect(message.text).not.toContain("never expose");
+  const customer = calls.find((args) => decryptPaymentMail(args.create.encryptedMessage).to === "owner@example.com")!;
+  const message = decryptPaymentMail(customer.create.encryptedMessage);
+  expect(message.customerNotification).toBe(true); expect(message.companyNotification).toBeUndefined();
+  expect(message.text).toContain("abgelehnt"); expect(customer.update).toEqual({});
 });
 it("retains a failed delivery for retry, then erases its encrypted content after success", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});

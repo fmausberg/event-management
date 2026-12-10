@@ -2,7 +2,7 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { EventsTable } from "@/app/company/[companyKey]/events/_components/events-table";
+import { NewEvent } from "@/app/company/[companyKey]/events/_components/new-event";
 import { BatchDates } from "@/app/company/[companyKey]/events/_components/batch-dates";
 import { saveEvent, getSeriesDateConflicts } from "@/app/company/[companyKey]/events/actions";
 import type { SeriesRow } from "@/lib/event-series/validation";
@@ -11,6 +11,8 @@ import type { BatchSelection } from "@/lib/company-events/batch-schedule";
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/company/[companyKey]/events/actions", () => ({ saveEvent: vi.fn(), getSeriesDateConflicts: vi.fn(), deleteEvent: vi.fn(), sendTrainerInfo: vi.fn() }));
 vi.mock("@/components/trainer-picker", () => ({ TrainerPicker: () => null }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const series: SeriesRow = { id: "series", number: 1, name: "Workshopreihe", shortdescription: "Kurz", description: "Beschreibung", imageUrl: null, suggestedDuration: 90, suggestedMaxSeats: 20, suggestedTicketPrice: "19.50", suggestedCurrency: "EUR", suggestedTrainerId: null, suggestedTrainerName: null, suggestedVenueId: "venue", suggestedFreeCancellationUntilMinutesBeforeStart: 1440, _count: { events: 0 } };
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -27,9 +29,9 @@ async function change(element: HTMLInputElement | HTMLSelectElement, value: stri
   const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype;
   await act(async () => { Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value); element.dispatchEvent(new Event("change", { bubbles: true })); element.dispatchEvent(new Event("input", { bubbles: true })); });
 }
+// Creation happens on the dedicated /events/new page, which renders the form inline.
 async function openForm(withSeries = true) {
-  await act(async () => root.render(createElement(EventsTable, { company: { name: "Studio", slug: "studio" }, events: [], series: [series], venues: [{ id: "venue", name: "Studio" }], trainers: [], canManage: true, defaultSeriesId: withSeries ? "series" : undefined })));
-  await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "+ Veranstaltung erstellen")!.click());
+  await act(async () => root.render(createElement(NewEvent, { slug: "studio", series: [series], venues: [{ id: "venue", name: "Studio" }], trainers: [], defaultSeries: withSeries ? series : undefined })));
 }
 async function chooseMultiple() {
   await act(async () => host.querySelector<HTMLInputElement>('input[value="multiple"]')!.click());
@@ -57,10 +59,10 @@ it("requires a series and preserves common form values when switching creation m
   expect(host.querySelectorAll('input[name="batchDate"]')).toHaveLength(2);
 });
 
-it("retains selection and inputs after server errors, then closes with the batch success message", async () => {
+it("retains selection and inputs after server errors, then returns to the event list after the batch is saved", async () => {
   await openForm(); await chooseMultiple(); await chooseTwo();
   vi.mocked(saveEvent).mockResolvedValueOnce({ message: "Bitte korrigieren.", errors: { name: ["Ungültiger Name"] } }).mockResolvedValueOnce({ success: true, message: "2 Veranstaltungen wurden als Entwurf erstellt." });
-  const submit = () => host.querySelector<HTMLFormElement>("dialog form")!.requestSubmit(host.querySelector<HTMLButtonElement>('button[value="draft"]')!);
+  const submit = () => host.querySelector<HTMLFormElement>("form")!.requestSubmit(host.querySelector<HTMLButtonElement>('button[value="draft"]')!);
   await act(async () => submit());
   expect(host.textContent).toContain("Bitte korrigieren.");
   expect(host.querySelectorAll('input[name="batchDate"]')).toHaveLength(2);
@@ -70,21 +72,23 @@ it("retains selection and inputs after server errors, then closes with the batch
   expect(submitted.getAll("batchDate")).toEqual(["2027-03-01", "2027-03-02"]);
   expect(submitted.get("creationMode")).toBe("multiple");
   expect(submitted.get("beginsAt")).toBeNull();
+  expect(router.replace).not.toHaveBeenCalled();
   await act(async () => submit());
-  expect(host.querySelector("dialog")).toBeNull();
-  expect(host.textContent).toContain("2 Veranstaltungen wurden als Entwurf erstellt.");
+  expect(saveEvent).toHaveBeenCalledTimes(2);
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith("/company/studio/events");
 });
 
 it("asks once for optional fields across the whole batch before resubmitting publication", async () => {
   await openForm(); await chooseMultiple(); await chooseTwo();
   vi.mocked(saveEvent).mockResolvedValueOnce({ warnings: ["Titelbild", "Trainer"] }).mockResolvedValueOnce({ success: true, message: "2 Veranstaltungen wurden veröffentlicht." });
-  await act(async () => host.querySelector<HTMLFormElement>("dialog form")!.requestSubmit(host.querySelector<HTMLButtonElement>('button[value="publish"]')!));
+  await act(async () => host.querySelector<HTMLFormElement>("form")!.requestSubmit(host.querySelector<HTMLButtonElement>('button[value="publish"]')!));
   expect(host.textContent).toContain("2 Veranstaltungen sind bereit zur Veröffentlichung");
   expect(saveEvent).toHaveBeenCalledOnce();
-  await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "Trotzdem veröffentlichen")!.click());
+  expect(router.replace).not.toHaveBeenCalled();
+  await act(async () => [...host.querySelectorAll('dialog[aria-labelledby="publish-confirm-title"] button')].find(button => button.textContent === "Veröffentlichungsprozess starten")!.click());
   expect(saveEvent).toHaveBeenCalledTimes(2);
   expect(vi.mocked(saveEvent).mock.calls[1][3].get("confirmMissingOptional")).toBe("yes");
-  expect(host.textContent).toContain("2 Veranstaltungen wurden veröffentlicht.");
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith("/company/studio/events");
 });
 
 it("shows Monday-to-Sunday calendar pages and lets users remove a selected conflicting date", async () => {

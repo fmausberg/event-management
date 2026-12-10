@@ -9,9 +9,11 @@ import Page from "@/app/company/[companyKey]/events/[eventId]/bookings/page";
 import EventsPage from "@/app/company/[companyKey]/events/page";
 import { saveEvent } from "@/app/company/[companyKey]/events/actions";
 import { getEventBookings } from "@/lib/bookings/management";
+import { queueBookingNotification } from "@/lib/companies/notifications";
 const { auth, db } = vi.hoisted(() => ({ auth: vi.fn(), db: {
  eventbriteConnection: { findUnique: vi.fn() },
- user: { findUnique: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() },
+ user: { findUnique: vi.fn() }, company: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() }, companyMembership: { findUnique: vi.fn() },
+ companyTaxRule: { findUnique: vi.fn() }, note: { groupBy: vi.fn() },
  trainer: { findMany: vi.fn() },
  bookingPrice: { create: vi.fn() }, ticket: { createMany: vi.fn() }, ticketMail: { create: vi.fn() },
  event: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn() }, eventSeries: { findMany: vi.fn() }, venue: { findMany: vi.fn() },
@@ -19,6 +21,7 @@ const { auth, db } = vi.hoisted(() => ({ auth: vi.fn(), db: {
 } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tickets/outbox", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/tickets/outbox")>(), deliverTicketMail: vi.fn() }));
+vi.mock("@/lib/companies/notifications", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/companies/notifications")>(), queueBookingNotification: vi.fn() }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -31,7 +34,10 @@ beforeEach(() => {
  vi.resetAllMocks(); auth.mockResolvedValue({ user: { id: "actor" } }); db.user.findUnique.mockResolvedValue({ role: "USER" });
  db.company.findUnique.mockResolvedValue({ id: "company-id", slug: "yoga", name: "Yoga" });
  db.companyMembership.findUnique.mockResolvedValue({ role: "COMPANY_USER", status: "ACTIVE" });
- db.event.findFirst.mockResolvedValue({ id: "event-1", name: "Yoga", maxSeats: 10, beginsAt: new Date("2026-10-14T08:00:00Z") }); db.event.findUniqueOrThrow.mockResolvedValue({ maxSeats: 10, companyId: "company-id", name: "Yoga", beginsAt: new Date("2026-10-14T08:00:00Z"), status: "PUBLISHED", ticketPrice: new Prisma.Decimal(100), currency: "EUR" });
+ db.event.findFirst.mockResolvedValue({ id: "event-1", name: "Yoga", maxSeats: 10, beginsAt: new Date("2026-10-14T08:00:00Z") }); db.event.findUniqueOrThrow.mockResolvedValue({ maxSeats: 10, companyId: "company-id", name: "Yoga", beginsAt: new Date("2026-10-14T08:00:00Z"), status: "PUBLISHED", ticketPrice: new Prisma.Decimal(100), currency: "EUR", taxRateOverride: null, venue: { companyId: "company-id", countryCode: "DE" }, eventSeries: null });
+ db.company.findUniqueOrThrow.mockResolvedValue({ isSmallBusiness: false });
+ db.companyTaxRule.findUnique.mockResolvedValue({ rate: new Prisma.Decimal(19) });
+ db.note.groupBy.mockResolvedValue([]);
  db.booking.create.mockImplementation(async ({ data }) => ({ id: "new-booking", number: 42, ...data }));
  db.ticketMail.create.mockResolvedValue({ id: "mail-1" });
  vi.mocked(deliverTicketMail).mockResolvedValue(true);
@@ -50,7 +56,9 @@ it.each(["COMPANY_USER", "COMPANY_ADMIN"])("allows active %s and normalizes manu
   bookingId: "new-booking", eventId: "event-1", companyId: "company-id", currency: "EUR",
   unitPriceMinor: 10000, quantity: 2, originalAmountMinor: 20000, discountAmountMinor: 20000,
   voucherAmountMinor: 0, payableAmountMinor: 0, calculationVersion: 1,
+  taxCountryCode: "DE", taxRate: new Prisma.Decimal(19), taxGrossMinor: 0, taxMinor: 0, taxNetMinor: 0, taxSource: "COMPANY_COUNTRY_RULE", taxCalculationVersion: 1,
  } });
+ expect(queueBookingNotification).toHaveBeenCalledWith(db, "new-booking");
  const tickets = db.ticket.createMany.mock.calls[0][0].data;
  expect(tickets).toHaveLength(2);
  expect(new Set(tickets.map((ticket: { publicTokenHash: string }) => ticket.publicTokenHash)).size).toBe(2);
@@ -80,7 +88,8 @@ it.each<Record<string, string>>([{ customerName: "" }, { customerEmail: "" }, { 
  expect(deliverTicketMail).not.toHaveBeenCalled();
 });
 
-it("shows complimentary bookings with a full discount, resend and cancellation actions", async () => {
+// The per-event "Stornierungen" link was removed in 8d5ce5d; cancellations are handled from the company bookings page.
+it("shows complimentary bookings with a full discount and a resend action but no manual editing", async () => {
  db.booking.findMany.mockResolvedValue([{ id: "free", number: 42, customerName: "Ada", customerEmail: "ada@example.com", quantity: 2,
   status: "CONFIRMED", bookedAt: new Date(), payment: null, price: { originalAmountMinor: 20000, payableAmountMinor: 0, currency: "EUR" },
   platform: null, externalBookingId: null, user: null, tickets: [{ id: "ticket-1" }, { id: "ticket-2" }] }]);
@@ -90,7 +99,7 @@ it("shows complimentary bookings with a full discount, resend and cancellation a
  expect(result.revenue.excludedCount).toBe(0);
  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ companyKey: "yoga", eventId: "event-1" }) }));
  expect(html).toContain("-100");
- expect(html).toContain("Stornierungen");
+ expect(html).toContain("Tickets erneut senden");
  expect(html).not.toContain(">Bearbeiten</button>");
 });
 
@@ -180,19 +189,39 @@ it("shows resend availability from stored booking email rather than the profile 
 });
 
 it("loads stored payment totals and displays the event revenue above the bookings table", async () => {
- db.booking.findMany.mockResolvedValue([{ id: "paid", number: 1, customerName: "Ada", customerEmail: "ada@example.com", quantity: 2, status: "CONFIRMED", bookedAt: new Date(), payment: { status: "PAID", amount: 4000, currency: "EUR" }, platform: null, externalBookingId: null, user: null, tickets: [] }]);
+ // Tax and net figures are only visible to company admins (canManageMembers).
+ db.companyMembership.findUnique.mockResolvedValue({ role: "COMPANY_ADMIN", status: "ACTIVE" });
+ db.booking.findMany.mockResolvedValue([{ id: "paid", number: 1, customerName: "Ada", customerEmail: "ada@example.com", quantity: 2, status: "CONFIRMED", bookedAt: new Date(), payment: { status: "PAID", amount: 4000, currency: "EUR" },
+  price: { originalAmountMinor: 4000, payableAmountMinor: 4000, currency: "EUR", taxMinor: 639, taxRate: new Prisma.Decimal(19), taxCalculationVersion: 1 },
+  platform: null, externalBookingId: null, user: null, tickets: [] }]);
  const result = await getEventBookings("yoga", "event-1");
- expect(result.revenue).toMatchObject({ gross: "40.00", vat: "7.60", stripeFees: "0.85", net: "31.55", bookingCount: 1 });
+ expect(result.revenue).toMatchObject({ gross: "40.00", vat: "6.39", stripeFees: "0.85", net: "32.76", bookingCount: 1 });
  expect(db.booking.findMany.mock.calls[0][0].select.payment).toEqual({ select: { status: true, amount: true, currency: true } });
  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ companyKey: "yoga", eventId: "event-1" }) }));
- expect(html).toContain("31,55");
+ expect(html).toContain("32,76");
  expect(html.indexOf("Kalkulatorische Veranstaltungsumsatzübersicht")).toBeLessThan(html.indexOf("<table"));
 });
 
-it("calculates Austrian event revenue using the venue country", async () => {
- db.event.findFirst.mockResolvedValue({ id: "event-1", name: "Yoga", maxSeats: 10, beginsAt: null, venue: { countryCode: "AT" } });
- db.booking.findMany.mockResolvedValue([{ id: "paid", quantity: 1, status: "CONFIRMED", bookedAt: new Date(), payment: { status: "PAID", amount: 10000, currency: "EUR" }, user: null, tickets: [] }]);
- expect((await getEventBookings("yoga", "event-1")).revenue).toMatchObject({ vatRate: 20, vat: "20.00", net: "78.25" });
+it("calculates Austrian event revenue from the stored tax snapshot rather than the venue country", async () => {
+ db.companyMembership.findUnique.mockResolvedValue({ role: "COMPANY_ADMIN", status: "ACTIVE" });
+ db.event.findFirst.mockResolvedValue({ id: "event-1", name: "Yoga", maxSeats: 10, beginsAt: null, venue: { countryCode: "DE" } });
+ const booking = { id: "paid", quantity: 1, status: "CONFIRMED", bookedAt: new Date(), payment: { status: "PAID", amount: 10000, currency: "EUR" }, user: null, tickets: [] };
+ db.booking.findMany.mockResolvedValue([{ ...booking, price: { originalAmountMinor: 10000, payableAmountMinor: 10000, currency: "EUR", taxMinor: 1667, taxRate: new Prisma.Decimal(20), taxCalculationVersion: 1 } }]);
+ expect((await getEventBookings("yoga", "event-1")).revenue).toMatchObject({ vatRate: 20, vat: "16.67", net: "81.58" });
+ // Without a snapshot the venue country supplies no fallback rate.
+ db.booking.findMany.mockResolvedValue([booking]);
+ expect((await getEventBookings("yoga", "event-1")).revenue).toMatchObject({ vat: null, net: null, unknownTaxCount: 1 });
+});
+
+it("hides tax and net revenue from company users without member management", async () => {
+ db.booking.findMany.mockResolvedValue([{ id: "paid", quantity: 1, status: "CONFIRMED", bookedAt: new Date(), payment: { status: "PAID", amount: 10000, currency: "EUR" },
+  price: { originalAmountMinor: 10000, payableAmountMinor: 10000, currency: "EUR" }, user: null, tickets: [] }]);
+ const result = await getEventBookings("yoga", "event-1");
+ expect(result.canSeeTaxes).toBe(false);
+ expect(result.revenue).toMatchObject({ gross: "100.00", stripeFees: "1.75", bookingCount: 1 });
+ expect(result.revenue).not.toHaveProperty("vat");
+ expect(result.revenue).not.toHaveProperty("net");
+ expect(db.booking.findMany.mock.calls[0][0].select.price.select).toMatchObject({ taxMinor: false, taxRate: false });
 });
 
 it.each([{ price: { bookingId: "booking-1" } }, { voucherRedemption: { id: "redemption" } }, { voucherBalanceUses: [{ id: "use" }] }])("blocks financial history from manual changes %j", async history => {

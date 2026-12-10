@@ -34,7 +34,7 @@ function booking() {
 }
 it.each(["COMPANY_USER", "COMPANY_ADMIN"])("permits active %s scoped to booking, event and company", async (role) => {
   booking(); db.companyMembership.findUnique.mockResolvedValue({ role, status: "ACTIVE" });
-  expect((await company()).message).toContain("Mailserver");
+  expect((await company()).message).toBe("Tickets erneut versendet.");
   expect(db.booking.findFirst.mock.calls[0][0].where).toEqual({ id: "booking-1", eventId: "event-1", event: { company: { slug: "yoga" } } });
   expect(db.companyMembership.findUnique.mock.calls[0][0].where).toEqual({ companyId_userId: { companyId: "company-1", userId: "actor" } });
   expect(db.ticketMail.create.mock.calls[0][0].data).toMatchObject({ requestedById: "actor", bookingId: "booking-1" });
@@ -115,7 +115,7 @@ it("awaits immediate delivery only after the queue transaction commits", async (
   booking(); let committed = false;
   db.$transaction.mockImplementation(async (fn) => { const result = await fn(db); committed = true; return result; });
   vi.mocked(deliverTicketMail).mockImplementation(async (jobId) => { expect(committed).toBe(true); expect(jobId).toBe("job-1"); return true; });
-  expect((await company()).message).toContain("Mailserver");
+  expect((await company()).message).toBe("Tickets erneut versendet.");
   expect(deliverTicketMail).toHaveBeenCalledOnce();
 });
 it("keeps the persisted job on SMTP failure without retrying the queue transaction", async () => {
@@ -130,11 +130,11 @@ it("does not claim delivery when another worker holds the job or backoff is acti
 });
 it("does not send an already completed request again", async () => {
   booking(); db.ticketMail.findUnique.mockResolvedValue({ id: "job-1", sentAt: new Date() });
-  expect((await company()).message).toContain("Mailserver");
+  expect((await company()).message).toBe("Tickets erneut versendet.");
   expect(deliverTicketMail).not.toHaveBeenCalled(); expect(db.ticketMail.create).not.toHaveBeenCalled();
 });
 it("attempts delivery of an existing pending request without creating another mail", async () => {
   booking(); db.ticketMail.findUnique.mockResolvedValue({ id: "pending-job", sentAt: null });
-  expect((await company()).message).toContain("Mailserver");
+  expect((await company()).message).toBe("Tickets erneut versendet.");
   expect(deliverTicketMail).toHaveBeenCalledWith("pending-job"); expect(db.ticketMail.create).not.toHaveBeenCalled();
 });

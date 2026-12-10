@@ -34,8 +34,9 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 async function render(bookings = 2) {
   await act(async () => root.render(createElement(EventForm, { inline: true, slug: "yoga", row: { ...row, _count: { ...row._count, bookings } }, series: [], venues: [], trainers: [], onSaved, onCancel: vi.fn() })));
 }
+// Published events are updated through the publish action; "save" is reserved for cancelled/completed events.
 async function submit() {
-  await act(async () => host.querySelector<HTMLFormElement>("form")!.requestSubmit(host.querySelector<HTMLButtonElement>('button[value="save"]')!));
+  await act(async () => host.querySelector<HTMLFormElement>("form")!.requestSubmit(host.querySelector<HTMLButtonElement>('button[value="publish"]')!));
 }
 const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("dialog button")].find(item => item.textContent === text)!;
 
@@ -46,6 +47,8 @@ it("warns about bookings and participant notification before saving", async () =
   expect(saveEvent).not.toHaveBeenCalled();
   await act(async () => button("Änderungen speichern").click());
   expect(saveEvent).toHaveBeenCalledOnce();
+  expect(vi.mocked(saveEvent).mock.calls[0][1]).toBe("event-1");
+  expect(vi.mocked(saveEvent).mock.calls[0][3].get("intent")).toBe("publish");
   expect(onSaved).toHaveBeenCalledWith("Gespeichert", undefined);
 });
 

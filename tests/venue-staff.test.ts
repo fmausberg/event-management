@@ -1,12 +1,16 @@
-vi.mock("@/lib/mail/assignment", () => ({ notifyAssignment: vi.fn(async () => ({ success: true })) }));
 import { beforeEach, expect, it, vi } from "vitest";
 import { addVenueStaff, listVenueStaff, removeVenueStaff } from "@/app/company/[companyKey]/venues/staff-actions";
-const { access, db } = vi.hoisted(() => ({ access: vi.fn(), db: { venue: { findFirst: vi.fn() }, venueStaff: { create: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() }, user: { findMany: vi.fn() } } }));
+const { access, queueVenueConfirmations, synchronizeTrainerConfirmation, deliverPendingVenueConfirmations, db } = vi.hoisted(() => ({ access: vi.fn(), queueVenueConfirmations: vi.fn(), synchronizeTrainerConfirmation: vi.fn(), deliverPendingVenueConfirmations: vi.fn(), db: { $transaction: vi.fn(), event: { findMany: vi.fn() }, venue: { findFirst: vi.fn() }, venueStaff: { create: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() }, user: { findMany: vi.fn() } } }));
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/venues/confirmation", () => ({ queueVenueConfirmations }));
+vi.mock("@/lib/trainers/confirmation", () => ({ synchronizeTrainerConfirmation }));
+vi.mock("@/lib/tickets/outbox", () => ({ deliverPendingVenueConfirmations }));
 vi.mock("@/auth", () => ({ auth: async () => ({ user: { id: "actor" } }) }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
+vi.mock("@/lib/mail/assignment", () => ({ notifyAssignment: async () => ({ success: true, message: "Benachrichtigung wurde gesendet." }) }));
 vi.mock("@/lib/companies/members", async (original) => ({ ...await original<typeof import("@/lib/companies/members")>(), requireCompanyAccess: access }));
-beforeEach(() => { vi.resetAllMocks(); db.venueStaff.create.mockResolvedValue({ id: "assignment" }); access.mockResolvedValue({ company: { id: "company" } }); db.venue.findFirst.mockResolvedValue({ id: "venue" }); db.user.findMany.mockResolvedValue([]); });
+beforeEach(() => { vi.resetAllMocks(); db.$transaction.mockImplementation(async work => work(db)); db.event.findMany.mockResolvedValue([]); db.venueStaff.count.mockResolvedValue(2); db.venueStaff.create.mockResolvedValue({ id: "assignment" }); access.mockResolvedValue({ company: { id: "company" } }); db.venue.findFirst.mockResolvedValue({ id: "venue" }); db.user.findMany.mockResolvedValue([]); });
 it("normalizes email and supports staff without an account", async () => {
  expect(await addVenueStaff("slug", "venue", " ADA@example.com ")).toMatchObject({ success: true });
  expect(db.venueStaff.create).toHaveBeenCalledWith({ data: { venueId: "venue", email: "ada@example.com", userId: null, assignedById: "actor" } });
@@ -21,6 +25,24 @@ it("rejects foreign venues for all operations", async () => {
  await addVenueStaff("slug", "foreign", "ada@example.com"); await listVenueStaff("slug", "foreign"); await removeVenueStaff("slug", "foreign", "staff");
  expect(db.venueStaff.create).not.toHaveBeenCalled(); expect(db.venueStaff.findMany).not.toHaveBeenCalled(); expect(db.venueStaff.deleteMany).not.toHaveBeenCalled();
  expect(db.venue.findFirst).toHaveBeenCalledWith({ where: { id: "foreign", companyId: "company" }, select: { id: true } });
+});
+it("queues venue confirmations for events waiting on the venue after adding staff", async () => {
+ db.event.findMany.mockResolvedValue([{ id: "event-1" }, { id: "event-2" }]);
+ expect(await addVenueStaff("slug", "venue", "ada@example.com")).toMatchObject({ success: true, message: "Benachrichtigung wurde gesendet." });
+ expect(db.event.findMany).toHaveBeenCalledWith({ where: { venueId: "venue", status: "PENDING_VENUE_CONFIRMATION" }, select: { id: true } });
+ expect(queueVenueConfirmations).toHaveBeenCalledWith(db, ["event-1", "event-2"]);
+ expect(deliverPendingVenueConfirmations).toHaveBeenCalled();
+});
+it("keeps at least one person in the venue team", async () => {
+ db.venueStaff.count.mockResolvedValue(1);
+ expect(await removeVenueStaff("slug", "venue", "staff")).toMatchObject({ message: expect.stringContaining("Mindestens eine") });
+ expect(db.venueStaff.deleteMany).not.toHaveBeenCalled();
+});
+it("resynchronizes pending confirmations after removing staff", async () => {
+ db.event.findMany.mockResolvedValue([{ id: "event-1" }]);
+ expect(await removeVenueStaff("slug", "venue", "staff")).toEqual({ success: true });
+ expect(synchronizeTrainerConfirmation).toHaveBeenCalledWith(db, "event-1");
+ expect(deliverPendingVenueConfirmations).toHaveBeenCalled();
 });
 it("checks access and scopes removal", async () => {
  await removeVenueStaff("slug", "venue", "staff");

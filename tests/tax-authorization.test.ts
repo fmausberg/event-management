@@ -44,7 +44,7 @@ it("blocks deletion server-side when upcoming events exist, including overridden
  const result = await saveTaxConfiguration("slug", "country", "", {}, countryForm("remove"));
  expect(result.success).not.toBe(true); expect(result.message).toContain("3");
  expect(db.companyTaxRule.deleteMany).not.toHaveBeenCalled();
- expect(db.event.count).toHaveBeenCalledWith({ where: expect.objectContaining({ companyId: "own", venue: { companyId: "own", countryCode: "DE" }, status: { in: ["DRAFT", "PUBLISHED"] }, beginsAt: { gt: expect.any(Date) } }) });
+ expect(db.event.count).toHaveBeenCalledWith({ where: expect.objectContaining({ companyId: "own", venue: { companyId: "own", countryCode: "DE" }, status: { in: ["VENUE_NOT_SET", "TRAINER_NOT_SET", "DRAFT", "PUBLISHED", "PENDING_TRAINER_CONFIRMATION", "PENDING_VENUE_CONFIRMATION"] }, beginsAt: { gt: expect.any(Date) } }) });
 });
 it("allows deletion when there are no upcoming events", async () => {
  expect(await saveTaxConfiguration("slug", "country", "", {}, countryForm("remove"))).toMatchObject({ success: true });

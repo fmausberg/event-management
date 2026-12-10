@@ -18,7 +18,11 @@ describe("event validation", () => {
     expect(validateEvent({ ...valid, name })).toMatchObject({ success: false, errors: { name: expect.any(String) } });
   });
 
-  it.each(["0", "-1", "1.5", "", "NaN", "Infinity", "2147483648", "1e2", "0x20"])("rejects capacity %j", (maxSeats) => {
+  it("accepts a capacity of 0", () => {
+    expect(validateEvent({ ...valid, maxSeats: "0" })).toMatchObject({ success: true, data: { maxSeats: 0 } });
+  });
+
+  it.each(["-1", "1.5", "", "NaN", "Infinity", "2147483648", "1e2", "0x20"])("rejects capacity %j", (maxSeats) => {
     expect(validateEvent({ ...valid, maxSeats })).toMatchObject({ success: false, errors: { maxSeats: expect.any(String) } });
   });
 

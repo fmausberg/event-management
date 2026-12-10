@@ -6,6 +6,9 @@ import { getCompanySeries } from "@/lib/event-series/data";
 import { seriesSchema } from "@/lib/event-series/validation";
 import { uploadEventImage, deleteEventImage } from "@/lib/events/images";
 vi.mock("@/lib/events/images", async (original) => ({ ...await original<typeof import("@/lib/events/images")>(), uploadEventImage: vi.fn(), deleteEventImage: vi.fn() }));
+const { synchronizeTrainerConfirmation, deliverPendingTrainerConfirmations, deliverPendingVenueConfirmations } = vi.hoisted(() => ({ synchronizeTrainerConfirmation: vi.fn(), deliverPendingTrainerConfirmations: vi.fn(), deliverPendingVenueConfirmations: vi.fn() }));
+vi.mock("@/lib/trainers/confirmation", async (original) => ({ ...await original<typeof import("@/lib/trainers/confirmation")>(), synchronizeTrainerConfirmation }));
+vi.mock("@/lib/tickets/outbox", () => ({ deliverPendingTrainerConfirmations, deliverPendingVenueConfirmations }));
 const { auth, db } = vi.hoisted(() => ({ auth: vi.fn(), db: {
  eventbriteConnection: { findUnique: vi.fn() },
  $transaction: vi.fn(), event: { findMany: vi.fn(), updateMany: vi.fn() }, eventTrainer: { deleteMany: vi.fn(), createMany: vi.fn() },
@@ -167,6 +170,9 @@ it("applies only selected fields and events in a serializable transaction", asyn
  expect((await saveSeries("yoga", "series-1", {}, data)).success).toBe(true);
  expect(db.event.updateMany).toHaveBeenCalledExactlyOnceWith({ where: expect.objectContaining({ id: "event-2", companyId: "company-id", eventSeriesId: "series-1", beginsAt: { gt: expect.any(Date) } }), data: { ticketPrice: "20" } });
  expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+ expect(synchronizeTrainerConfirmation).toHaveBeenCalledExactlyOnceWith(db, "event-2");
+ expect(deliverPendingTrainerConfirmations).toHaveBeenCalledOnce();
+ expect(deliverPendingVenueConfirmations).toHaveBeenCalledOnce();
 });
 it.each(["event", "series", "past", "tampered", "foreign", "unchanged"])("rejects %s preview conflicts before any write", async (conflict) => {
  db.event.findMany.mockResolvedValue([futureEvent()]);
@@ -211,7 +217,8 @@ it("updates duration and trainer relations without changing the start or unrelat
  data.set("seriesSelection", JSON.stringify({ suggestedDuration: ["event-1"], suggestedTrainerId: ["event-1"] }));
  expect((await saveSeries("yoga", "series-1", {}, data)).success).toBe(true);
  expect(db.event.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { endsAt: new Date("2099-03-29T11:30:00Z"), trainerName: null } }));
- expect(db.eventTrainer.createMany).toHaveBeenCalledWith({ data: [{ eventId: "event-1", trainerId: "trainer-1" }] });
+ expect(db.eventTrainer.createMany).toHaveBeenCalledWith({ data: [{ eventId: "event-1", trainerId: "trainer-1" }], skipDuplicates: true });
+ expect(synchronizeTrainerConfirmation).toHaveBeenCalledWith(db, "event-1");
 });
 it("rolls back series changes when a selected event write loses a race", async () => {
  db.event.findMany.mockResolvedValue([futureEvent()]);

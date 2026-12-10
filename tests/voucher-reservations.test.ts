@@ -17,6 +17,7 @@ const { db, auth } = vi.hoisted(() => ({
     voucherBalanceUse: { count: vi.fn(), create: vi.fn(), update: vi.fn() },
     voucherBalance: { updateMany: vi.fn() }, voucherBalanceEntry: { create: vi.fn() },
     bookingPrice: { create: vi.fn() }, user: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() },
+    company: { findUniqueOrThrow: vi.fn() },
   },
 }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
@@ -54,6 +55,8 @@ beforeEach(() => {
   db.event.findUnique.mockResolvedValue({ id: "event", companyId: "company", eventSeriesId: null, venueId: null, eventSeries: null, venue: null,
     status: "PUBLISHED", beginsAt: new Date(Date.now() + 86400000), ticketPrice: new Prisma.Decimal("20.00"), currency: "EUR" });
   db.event.findUniqueOrThrow.mockResolvedValue({ companyId: "company", taxRateOverride: new Prisma.Decimal(19), eventSeries: null, venue: { companyId: "company", countryCode: "DE" } });
+  // German venues check the §19 small-business exemption before applying rates.
+  db.company.findUniqueOrThrow.mockResolvedValue({ isSmallBusiness: false });
   db.voucherRedemption.count.mockResolvedValue(0); db.voucherBalanceUse.count.mockResolvedValue(0);
   db.voucherBalance.updateMany.mockResolvedValue({ count: 1 });
   db.voucherBalanceUse.create.mockImplementation(async ({ data }) => ({ id: "use", status: "RESERVED", ...data }));

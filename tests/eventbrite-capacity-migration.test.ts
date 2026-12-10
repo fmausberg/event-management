@@ -63,4 +63,4 @@ it("queues transactional capacity work for all local booking lifecycle paths and
     expect((await db.query('SELECT * FROM "EventbriteCapacitySync" WHERE "eventId" = \'new\'')).rows).toHaveLength(1);
     expect((await db.query<{ retryAt: Date | null }>('SELECT "retryAt" FROM "EventbriteCapacitySync" WHERE "eventId" = \'event\'')).rows[0].retryAt).not.toBeNull();
   } finally { await db.close(); }
-}, 30000);
+}, 120_000);

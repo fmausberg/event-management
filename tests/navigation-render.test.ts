@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { NavigationShell } from "@/components/navigation-shell";
 import { buildNavigation } from "@/lib/navigation/model";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/company/demo/venues" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/company/demo/venues", useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/app/(auth)/actions", () => ({ logout: async () => {} }));
 
 it("renders company headings, active links and accessible account/menu controls", () => {
