@@ -27,7 +27,7 @@
     "libxml2-wasm": "^0.7.2",
     "next": "16.5.1",
     "next-auth": "5.0.0-beta.32",
-    "nodemailer": "^8.0.11",
+    "nodemailer": "^10.6.6",
     "pdf-lib": "^1.17.1",
     "qr-scanner": "^1.4.2",
     "qrcode.react": "^4.2.0",
@@ -43,7 +43,6 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^20",
-    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19",
     "@types/sanitize-html": "^2.16.2",
@@ -55,5 +54,13 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "next-auth": {
+      "nodemailer": "$nodemailer"
+    },
+    "@auth/core": {
+      "nodemailer": "$nodemailer"
+    }
   }
 }
