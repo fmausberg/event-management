@@ -10,6 +10,7 @@ const { db, stripe, requireCompanyAdmin } = vi.hoisted(() => ({
   requireCompanyAdmin: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/auth", () => ({ auth: async () => ({ user: { id: "admin" } }) }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 vi.mock("@/lib/payments/stripe", () => ({ getStripe: () => stripe, paymentOrigin: () => "https://events.example.com" }));
 vi.mock("@/lib/companies/members", () => ({ requireCompanyAdmin, MemberAccessError: class extends Error {} }));

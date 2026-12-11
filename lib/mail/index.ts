@@ -7,6 +7,12 @@ import { z } from "zod";
 import { escapeHtml, mailFooter } from "./templates/footer";
 
 const header = z.string().trim().min(1).refine((value) => !/[\r\n]/.test(value));
+// Comma-separated list; any invalid entry blocks sending instead of falling back to real recipients.
+const testRecipientsSchema = z
+  .string()
+  .transform((value) => value.split(",").map((address) => address.trim()).filter(Boolean))
+  .pipe(z.array(z.email()).min(1))
+  .optional();
 const configSchema = z.object({
   host: header,
   port: z.coerce.number().int().min(1).max(65535),
@@ -16,7 +22,7 @@ const configSchema = z.object({
   from: z.email(),
   name: header,
   replyTo: z.email().optional(),
-  testRecipient: z.email().optional(),
+  testRecipients: testRecipientsSchema,
 });
 const messageSchema = z.object({
   to: z.email(),
@@ -44,7 +50,7 @@ function getMailer(timeoutMs?: number) {
     from: process.env.MAIL_FROM_ADDRESS ?? process.env.SMTP_USER,
     name: process.env.MAIL_FROM_NAME ?? "Event-Management",
     replyTo: process.env.MAIL_REPLY_TO?.trim() || undefined,
-    testRecipient: process.env.MAIL_TEST_RECIPIENT?.trim() || undefined,
+    testRecipients: process.env.MAIL_TEST_RECIPIENT?.trim() || undefined,
   });
   if (!result.success) throw new Error("Mailversand ist nicht korrekt konfiguriert. Bitte SMTP-Umgebungsvariablen prüfen.");
   const config = result.data;
@@ -63,7 +69,7 @@ function getMailer(timeoutMs?: number) {
     disableFileAccess: true,
     disableUrlAccess: true,
   });
-  return { transport, from: { name: config.name, address: config.from }, replyTo: config.replyTo, testRecipient: config.testRecipient };
+  return { transport, from: { name: config.name, address: config.from }, replyTo: config.replyTo, testRecipients: config.testRecipients };
 }
 
 const transportSchema = z.enum(["smtp", "microsoft-graph"]);
@@ -74,7 +80,7 @@ const graphConfigSchema = z.object({
   from: z.email(),
   name: header,
   replyTo: z.email().optional(),
-  testRecipient: z.email().optional(),
+  testRecipients: testRecipientsSchema,
 });
 
 function getTransportMode() {
@@ -91,7 +97,7 @@ function getGraphConfig() {
     from: process.env.MAIL_FROM_ADDRESS,
     name: process.env.MAIL_FROM_NAME ?? "Event-Management",
     replyTo: process.env.MAIL_REPLY_TO?.trim() || undefined,
-    testRecipient: process.env.MAIL_TEST_RECIPIENT?.trim() || undefined,
+    testRecipients: process.env.MAIL_TEST_RECIPIENT?.trim() || undefined,
   });
   if (!result.success) throw new Error("Microsoft-Graph-Mailversand ist nicht korrekt konfiguriert.");
   return {
@@ -102,7 +108,7 @@ function getGraphConfig() {
     },
     from: { name: result.data.name, address: result.data.from },
     replyTo: result.data.replyTo,
-    testRecipient: result.data.testRecipient,
+    testRecipients: result.data.testRecipients,
   };
 }
 
@@ -125,7 +131,7 @@ export async function sendMail(input: MailMessage): Promise<{ messageId: string 
       text: `${parsed.data.text}\n\n${footer.text}`,
       html,
       from: config.from,
-      to: config.testRecipient ?? parsed.data.to,
+      to: config.testRecipients ?? parsed.data.to,
     };
     const compiled = new MailComposer({ ...message, disableFileAccess: true, disableUrlAccess: true }).compile();
     const raw = await compiled.build();

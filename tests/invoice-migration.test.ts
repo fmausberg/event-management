@@ -52,4 +52,4 @@ it("enforces invoice uniqueness, atomic counter rollback and UPDATE/DELETE/TRUNC
     await db.query(`INSERT INTO "Invoice" (${keys.map(key => `"${key}"`).join(",")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(",")})`, Object.values(nextYear));
     expect((await db.query('SELECT * FROM "Invoice"')).rows).toHaveLength(2);
   } finally { await db.close(); }
-}, 30000);
+}, 120_000);

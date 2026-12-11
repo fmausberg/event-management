@@ -30,6 +30,20 @@ it("redirects every message exclusively to the configured test recipient", async
     expect(sent.html).not.toContain("test@example.com");
   }
 });
+it("redirects every message to all comma-separated test recipients", async () => {
+  vi.stubEnv("MAIL_TEST_RECIPIENT", " first@example.com, second@example.com ,");
+  await sendMail(message);
+  const sent = send.mock.calls[0][0];
+  expect(sent.to).toEqual(["first@example.com", "second@example.com"]);
+  expect(sent.envelope.to).toEqual(["first@example.com", "second@example.com"]);
+  expect(sent.raw.toString()).toContain("To: first@example.com, second@example.com");
+  expect(sent.raw.toString()).not.toContain(`To: ${message.to}`);
+});
+it.each(["first@example.com, invalid-address", " , "])("blocks sending when the test recipient list %j is invalid", async (value) => {
+  vi.stubEnv("MAIL_TEST_RECIPIENT", value);
+  await expect(sendMail(message)).rejects.toThrow("nicht korrekt konfiguriert");
+  expect(send).not.toHaveBeenCalled();
+});
 it.each([undefined, "", "   "])("uses the real recipient when the override is %j", async (value) => {
   vi.stubEnv("MAIL_TEST_RECIPIENT", value);
   await sendMail(message);

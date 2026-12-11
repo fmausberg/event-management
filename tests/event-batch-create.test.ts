@@ -8,9 +8,17 @@ import { uploadEventImage, deleteEventImage } from "@/lib/events/images";
 const { auth, db } = vi.hoisted(() => ({ auth: vi.fn(), db: {
   user: { findUnique: vi.fn() }, company: { findUnique: vi.fn() }, companyMembership: { findUnique: vi.fn() },
   eventSeries: { findFirst: vi.fn() }, venue: { findFirst: vi.fn() }, trainer: { findMany: vi.fn() },
-  event: { findMany: vi.fn(), create: vi.fn() }, $transaction: vi.fn(),
+  event: { findMany: vi.fn(), createManyAndReturn: vi.fn() }, eventTrainer: { createMany: vi.fn() }, $transaction: vi.fn(),
 } }));
+const { initializeVenueApprovals, queueVenueConfirmations, queueBatchTrainerConfirmations, resolveEventTax } = vi.hoisted(() => ({
+  initializeVenueApprovals: vi.fn(), queueVenueConfirmations: vi.fn(), queueBatchTrainerConfirmations: vi.fn(), resolveEventTax: vi.fn(),
+}));
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/venues/confirmation", async original => ({ ...await original<typeof import("@/lib/venues/confirmation")>(), initializeVenueApprovals, queueVenueConfirmations }));
+vi.mock("@/lib/trainers/confirmation", async original => ({ ...await original<typeof import("@/lib/trainers/confirmation")>(), queueBatchTrainerConfirmations }));
+vi.mock("@/lib/taxes/service", async original => ({ ...await original<typeof import("@/lib/taxes/service")>(), resolveEventTax }));
+vi.mock("@/lib/tickets/outbox", () => ({ deliverPendingCompanyNotifications: vi.fn(), deliverPendingTrainerConfirmations: vi.fn(), deliverPendingVenueConfirmations: vi.fn() }));
+vi.mock("@/lib/eventbrite/publication", () => ({ deliverEventbritePublications: vi.fn(), queueEventbritePublication: vi.fn() }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -32,9 +40,10 @@ beforeEach(() => {
   db.company.findUnique.mockResolvedValue({ id: "company", slug: "studio" });
   db.companyMembership.findUnique.mockResolvedValue({ role: "COMPANY_USER", status: "ACTIVE" });
   db.eventSeries.findFirst.mockResolvedValue({ id: "series", imageUrl: "https://example.com/series.jpg" });
-  db.venue.findFirst.mockResolvedValue({ id: "venue" });
+  db.venue.findFirst.mockResolvedValue({ id: "venue", _count: { staff: 0 } });
   db.trainer.findMany.mockResolvedValue([{ id: "trainer" }]);
   db.event.findMany.mockResolvedValue([]);
+  db.event.createManyAndReturn.mockImplementation(async ({ data }) => data.map((_: unknown, index: number) => ({ id: `created-${index + 1}` })));
   db.$transaction.mockImplementation(async fn => fn(db));
   vi.mocked(uploadEventImage).mockResolvedValue({ imageUrl: "https://example.com/upload.jpg", imagePublicId: "fresh-upload" });
   vi.mocked(deleteEventImage).mockResolvedValue(true);
@@ -43,22 +52,39 @@ beforeEach(() => {
 it.each(["draft", "publish"])("creates the entire %s batch with the form values and trainer relations in one serializable transaction", async intent => {
   let inTransaction = false;
   db.$transaction.mockImplementation(async fn => { inTransaction = true; try { return await fn(db); } finally { inTransaction = false; } });
-  db.event.create.mockImplementation(async () => { expect(inTransaction).toBe(true); return { id: "created" }; });
+  db.event.createManyAndReturn.mockImplementation(async ({ data }) => { expect(inTransaction).toBe(true); return data.map((_: unknown, index: number) => ({ id: `created-${index + 1}` })); });
+  db.eventTrainer.createMany.mockImplementation(async () => { expect(inTransaction).toBe(true); return { count: 2 }; });
   const result = await saveEvent("studio", null, {}, form(intent));
   expect(result).toMatchObject({ success: true, message: expect.stringContaining("2 Veranstaltungen") });
-  expect(db.event.create).toHaveBeenCalledTimes(2);
-  const rows = db.event.create.mock.calls.map(([args]) => args.data);
-  expect(rows[0]).toMatchObject({ name: "Workshop", status: intent === "publish" ? "PUBLISHED" : "DRAFT", companyId: "company", createdById: "actor", eventSeriesId: "series", venueId: "venue", ticketPrice: "19.50", maxSeats: 20, freeCancellationUntilMinutesBeforeStart: 1440, imageUrl: "https://example.com/series.jpg", trainers: { create: [{ trainerId: "trainer" }] } });
+  expect(db.event.createManyAndReturn).toHaveBeenCalledOnce();
+  const rows = db.event.createManyAndReturn.mock.calls[0][0].data;
+  expect(rows).toHaveLength(2);
+  // Publishing with assigned trainers waits for their confirmation before going live.
+  expect(rows[0]).toMatchObject({ name: "Workshop", status: intent === "publish" ? "PENDING_TRAINER_CONFIRMATION" : "DRAFT", companyId: "company", createdById: "actor", eventSeriesId: "series", venueId: "venue", ticketPrice: "19.50", maxSeats: 20, freeCancellationUntilMinutesBeforeStart: 1440, imageUrl: "https://example.com/series.jpg" });
   expect(rows[0].beginsAt).not.toEqual(rows[1].beginsAt);
+  expect(db.eventTrainer.createMany).toHaveBeenCalledWith({ data: [
+    { trainerId: "trainer", responseStatus: "PENDING", respondedAt: null, eventId: "created-1" },
+    { trainerId: "trainer", responseStatus: "PENDING", respondedAt: null, eventId: "created-2" },
+  ] });
+  expect(initializeVenueApprovals).toHaveBeenCalledWith(db, ["created-1", "created-2"], false, "actor", expect.any(String));
+  if (intent === "publish") {
+    expect(resolveEventTax).toHaveBeenCalledTimes(2);
+    expect(queueVenueConfirmations).toHaveBeenCalledWith(db, ["created-1", "created-2"]);
+    expect(queueBatchTrainerConfirmations).toHaveBeenCalledWith(db, "company", ["created-1", "created-2"]);
+  } else {
+    expect(resolveEventTax).not.toHaveBeenCalled();
+    expect(queueBatchTrainerConfirmations).not.toHaveBeenCalled();
+  }
   expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable", timeout: 30000 });
   expect(revalidatePath).toHaveBeenCalledWith("/company/studio/events");
 });
 
-it("rolls back a failure on the second event and cleans up the uploaded asset", async () => {
+it("rolls back a failure after creating the events and cleans up the uploaded asset", async () => {
   const committed: unknown[] = [];
   const staged: unknown[] = [];
   db.$transaction.mockImplementation(async fn => { const result = await fn(db); committed.push(...staged); return result; });
-  db.event.create.mockImplementationOnce(async args => { staged.push(args); }).mockRejectedValueOnce(new Error("database unavailable"));
+  db.event.createManyAndReturn.mockImplementationOnce(async args => { staged.push(args); return [{ id: "created-1" }, { id: "created-2" }]; });
+  db.eventTrainer.createMany.mockRejectedValueOnce(new Error("database unavailable"));
   const data = form(); data.set("coverImage", new File(["image"], "cover.jpg", { type: "image/jpeg" }));
   expect((await saveEvent("studio", null, {}, data)).success).toBeUndefined();
   expect(committed).toEqual([]);
@@ -69,7 +95,7 @@ it("rolls back a failure on the second event and cleans up the uploaded asset", 
 it.each(["draft", "publish"])("allows additional same-series events on occupied dates for %s", async intent => {
   db.event.findMany.mockResolvedValue([{ beginsAt: new Date("2099-03-28T18:00:00Z") }]);
   expect(await saveEvent("studio", null, {}, form(intent))).toMatchObject({ success: true });
-  expect(db.event.create).toHaveBeenCalledTimes(2);
+  expect(db.event.createManyAndReturn.mock.calls[0][0].data).toHaveLength(2);
 });
 
 it("requires one collective optional-fields confirmation before uploading or creating anything", async () => {
@@ -79,27 +105,29 @@ it("requires one collective optional-fields confirmation before uploading or cre
   expect(db.$transaction).not.toHaveBeenCalled(); expect(uploadEventImage).not.toHaveBeenCalled();
   data.set("confirmMissingOptional", "yes");
   expect((await saveEvent("studio", null, {}, data)).success).toBe(true);
+  expect(db.event.createManyAndReturn.mock.calls[0][0].data.map((row: { status: string }) => row.status)).toEqual(["PUBLISHED", "PUBLISHED"]);
+  expect(db.eventTrainer.createMany).not.toHaveBeenCalled();
 });
 
 it.each(["name", "shortdescription", "venueId", "ticketPrice", "maxSeats", "batchEndTime"])("rejects publication with missing %s for the entire batch", async key => {
   const data = form("publish"); data.set(key, ""); data.set("confirmMissingOptional", "yes");
   expect((await saveEvent("studio", null, {}, data)).success).toBeUndefined();
-  expect(db.event.create).not.toHaveBeenCalled();
+  expect(db.event.createManyAndReturn).not.toHaveBeenCalled();
 });
 
 it("rejects publication when any occurrence has ended, and rejects duplicate input dates", async () => {
   expect((await saveEvent("studio", null, {}, form("publish", ["2000-01-01", "2099-03-28"]))).dateErrors?.["2000-01-01"]).toBeTruthy();
   expect((await saveEvent("studio", null, {}, form("draft", ["2099-03-28", "2099-03-28"]))).message).toContain("nur einmal");
-  expect(db.event.create).not.toHaveBeenCalled();
+  expect(db.event.createManyAndReturn).not.toHaveBeenCalled();
 });
 
 it.each(["series", "venue", "trainer", "membership"])("rechecks %s access inside the transaction", async field => {
   if (field === "series") db.eventSeries.findFirst.mockResolvedValueOnce({ id: "series", imageUrl: "https://example.com/series.jpg" }).mockResolvedValue(null);
-  if (field === "venue") db.venue.findFirst.mockResolvedValueOnce({ id: "venue" }).mockResolvedValue(null);
+  if (field === "venue") db.venue.findFirst.mockResolvedValueOnce({ id: "venue", _count: { staff: 0 } }).mockResolvedValue(null);
   if (field === "trainer") db.trainer.findMany.mockResolvedValueOnce([{ id: "trainer" }]).mockResolvedValue([]);
   if (field === "membership") db.companyMembership.findUnique.mockResolvedValueOnce({ role: "COMPANY_USER", status: "ACTIVE" }).mockResolvedValue({ role: "COMPANY_USER", status: "SUSPENDED" });
   expect((await saveEvent("studio", null, {}, form())).success).toBeUndefined();
-  expect(db.event.create).not.toHaveBeenCalled();
+  expect(db.event.createManyAndReturn).not.toHaveBeenCalled();
 });
 
 it("requires authentication, a series, new records and a supported creation intent", async () => {
@@ -109,7 +137,7 @@ it("requires authentication, a series, new records and a supported creation inte
   expect((await saveEvent("studio", null, {}, noSeries)).success).toBeUndefined();
   auth.mockResolvedValue(null);
   expect((await saveEvent("studio", null, {}, form())).success).toBeUndefined();
-  expect(db.event.create).not.toHaveBeenCalled();
+  expect(db.event.createManyAndReturn).not.toHaveBeenCalled();
 });
 
 it("reports a concurrent serializable conflict without success or partial refreshes", async () => {

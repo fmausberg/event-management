@@ -5,7 +5,7 @@ import { getNavigation } from "@/lib/navigation/get-navigation";
 const { auth, findUnique, findMany, trainer, eventStaff, venueStaff } = vi.hoisted(() => ({ auth: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), trainer: vi.fn(), eventStaff: vi.fn(), venueStaff: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => ({ user: { findUnique, findMany }, trainer: { findFirst: trainer }, eventStaff: { findFirst: eventStaff }, venueStaff: { findFirst: venueStaff } }) }));
+vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => ({ user: { findUnique }, company: { findMany }, trainer: { findFirst: trainer }, eventStaff: { findFirst: eventStaff }, venueStaff: { findFirst: venueStaff } }) }));
 
 const user: NavigationUser = {
   name: "Ada", email: "ada@example.com", role: "USER", memberships: [
@@ -17,7 +17,7 @@ const user: NavigationUser = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
-  findMany.mockResolvedValue([{ id: "user-1" }]);
+  findMany.mockResolvedValue([]);
   trainer.mockResolvedValue(null); eventStaff.mockResolvedValue(null); venueStaff.mockResolvedValue(null);
   auth.mockResolvedValue({ user: { id: "user-1" } });
   findUnique.mockResolvedValue(user);
@@ -78,6 +78,19 @@ describe("server-side identity", () => {
   it("hides both staff links without an assignment, including for admins", async () => {
     findUnique.mockResolvedValue({ ...user, role: "ADMIN" });
     expect((await getNavigation())?.groups[0].items.map((item) => item.href)).toEqual(["/events", "/account/bookings"]);
+  });
+  it("lets admins switch between all companies instead of only their memberships", async () => {
+    const companies = [{ id: "company-x", name: "Company X", slug: "slug-x" }, { id: "company-y", name: "Company Y", slug: "slug-y" }];
+    findUnique.mockResolvedValue({ ...user, role: "ADMIN" });
+    findMany.mockResolvedValue(companies);
+    const result = await getNavigation();
+    expect(findMany).toHaveBeenCalledWith({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, slug: true } });
+    expect(result && "companySwitcher" in result ? result.companySwitcher : undefined).toEqual(companies);
+    expect(result?.groups.filter(group => group.id.startsWith("company:")).map(group => group.id)).toEqual(["company:company-x", "company:company-y"]);
+  });
+  it("does not load all companies for non-admins", async () => {
+    await getNavigation();
+    expect(findMany).not.toHaveBeenCalled();
   });
   it("does not query navigation data for guests", async () => {
     auth.mockResolvedValue(null);

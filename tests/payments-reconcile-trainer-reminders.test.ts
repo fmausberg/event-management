@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(), enqueue: vi.fn(), deliver: vi.fn(), refunds: vi.fn(), cancellations: vi.fn(),
   cancellationMails: vi.fn(), tickets: vi.fn(), company: vi.fn(), reviews: vi.fn(), reviewMails: vi.fn(),
   checkout: vi.fn(), fulfill: vi.fn(), release: vi.fn(),
+  trainerConfirmations: vi.fn(), venueApprovals: vi.fn(), venueConfirmations: vi.fn(),
+  eventbritePublications: vi.fn(), eventbriteCapacity: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => mocks.db }));
@@ -15,7 +17,10 @@ vi.mock("@/lib/cancellations/refunds", () => ({ reconcileCancellationRefunds: mo
 vi.mock("@/lib/cancellations/mail", () => ({ deliverCancellationMails: mocks.cancellationMails }));
 vi.mock("@/lib/payments/checkout", () => ({ ensureCheckout: mocks.checkout }));
 vi.mock("@/lib/payments/fulfillment", () => ({ applyCheckoutSession: mocks.fulfill }));
-vi.mock("@/lib/tickets/outbox", () => ({ deliverPendingTicketMails: mocks.tickets, deliverPendingCompanyNotifications: mocks.company }));
+vi.mock("@/lib/tickets/outbox", () => ({ deliverPendingTicketMails: mocks.tickets, deliverPendingCompanyNotifications: mocks.company, deliverPendingTrainerConfirmations: mocks.trainerConfirmations, deliverPendingVenueConfirmations: mocks.venueConfirmations }));
+vi.mock("@/lib/venues/confirmation", () => ({ reconcileVenueApprovals: mocks.venueApprovals }));
+vi.mock("@/lib/eventbrite/publication", () => ({ deliverEventbritePublications: mocks.eventbritePublications }));
+vi.mock("@/lib/eventbrite/capacity", () => ({ deliverPendingEventbriteCapacity: mocks.eventbriteCapacity }));
 vi.mock("@/lib/reviews/invitations", () => ({ enqueueDueReviews: mocks.reviews, deliverPendingReviews: mocks.reviewMails }));
 vi.mock("@/lib/vouchers/service", () => ({ releaseExpiredVoucherReservation: mocks.release }));
 
@@ -25,7 +30,7 @@ beforeEach(() => {
   mocks.db.payment.findMany.mockResolvedValue([{ id: "payment", stripeAccountId: "account" }]);
   mocks.db.booking.findMany.mockResolvedValue([]);
   mocks.checkout.mockResolvedValue("session");
-  for (const fn of [mocks.refunds, mocks.tickets, mocks.company, mocks.reviews, mocks.reviewMails, mocks.enqueue, mocks.deliver]) {
+  for (const fn of [mocks.refunds, mocks.tickets, mocks.company, mocks.reviews, mocks.reviewMails, mocks.enqueue, mocks.deliver, mocks.trainerConfirmations, mocks.venueApprovals, mocks.venueConfirmations, mocks.eventbritePublications, mocks.eventbriteCapacity]) {
     fn.mockResolvedValue({ checked: 1, queued: 1, delivered: 1, failures: 0 });
   }
   mocks.cancellations.mockResolvedValue(1);
@@ -42,7 +47,7 @@ it.each([undefined, "", "false", "1", "TRUE"])("disables trainer automation for 
   expect(mocks.cancel).toHaveBeenCalledOnce();
   expect(mocks.enqueue).not.toHaveBeenCalled();
   expect(mocks.deliver).not.toHaveBeenCalled();
-  for (const fn of [mocks.checkout, mocks.fulfill, mocks.refunds, mocks.tickets, mocks.company, mocks.reviews, mocks.reviewMails, mocks.cancellations, mocks.cancellationMails]) expect(fn).toHaveBeenCalledOnce();
+  for (const fn of [mocks.checkout, mocks.fulfill, mocks.refunds, mocks.tickets, mocks.company, mocks.reviews, mocks.reviewMails, mocks.cancellations, mocks.cancellationMails, mocks.trainerConfirmations, mocks.venueApprovals, mocks.venueConfirmations, mocks.eventbritePublications, mocks.eventbriteCapacity]) expect(fn).toHaveBeenCalledOnce();
 });
 
 it("requires explicit activation for enqueueing and delivery", async () => {
@@ -67,4 +72,5 @@ it("does not retire or send jobs for unauthorized requests", async () => {
   expect(mocks.cancel).not.toHaveBeenCalled();
   expect(mocks.enqueue).not.toHaveBeenCalled();
   expect(mocks.deliver).not.toHaveBeenCalled();
+  expect(mocks.trainerConfirmations).not.toHaveBeenCalled();
 });

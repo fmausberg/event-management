@@ -80,7 +80,7 @@ it("opens code issuance in the same right-hand drawer pattern", async () => {
   expect(dialog.open).toBe(true); expect(dialog.textContent).toContain("Code hinzufügen");
   expect(dialog.querySelector('select[name="mode"]')).not.toBeNull();
 });
-it("shows campaigns as a table and opens the right-hand editor from plus and pencil", async () => {
+it("shows campaigns as a table, opens the creation editor from plus and links names to the campaign page", async () => {
   const campaign = { id: "campaign", number: 7, name: "Yoga Sommer", kind: "PERCENTAGE", status: "ACTIVE", percentageBps: 1000, amountMinor: null,
     startsAt: new Date("2099-01-01T10:00:00Z"), endsAt: null, maxRedemptions: 20, maxRedemptionsPerCustomer: null, maxEligibleTicketsPerBooking: null,
     source: "Instagram", policy: null, companyTargets: [{ companyId: "company" }], eventSeriesTargets: [], eventTargets: [], venueTargets: [],
@@ -90,13 +90,14 @@ it("shows campaigns as a table and opens the right-hand editor from plus and pen
   await act(async () => root.render(createElement(VoucherCampaignsTable, { data, start: "2099-01-01T11:00" })));
   expect(host.querySelector("h1")?.textContent).toBe("Kampagnen");
   expect(host.textContent).not.toContain("Company wechseln");
-  expect([...host.querySelectorAll("th")].map(cell => cell.textContent)).toEqual(expect.arrayContaining(["Kampagne", "Art und Wert", "Status", "Aktionen"]));
+  expect([...host.querySelectorAll("th")].map(cell => cell.textContent)).toEqual(expect.arrayContaining(["Nr.", "Kampagne", "Art und Wert", "Status", "Laufzeit", "Ziele", "Codes", "Nutzungen"]));
   expect([...host.querySelectorAll("span")].find(element => element.textContent === "Aktiv")?.className).toContain("bg-green-100");
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Neue Kampagne erstellen"]')!.click());
   expect(host.querySelector("dialog")?.open).toBe(true); expect(host.textContent).toContain("Neue Kampagne");
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Formular schließen"]')!.click());
-  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Yoga Sommer bearbeiten"]')!.click());
-  expect(host.querySelector("dialog")?.open).toBe(true); expect(host.textContent).toContain("Kampagne bearbeiten");
+  expect(host.querySelector("dialog")?.open ?? false).toBe(false);
+  expect(host.querySelector('th[scope="row"] a')?.getAttribute("href")).toBe("/company/mauscon/vouchers/campaign");
+  expect(host.querySelector('th[scope="row"] a')?.textContent).toBe("Yoga Sommer");
 });
 it("opens and closes an accessible explanation next to a field label", async () => {
   await act(async () => root.render(createElement(VoucherCampaignForm, { slug: "studio", start: "2099-01-01T12:00", options: {

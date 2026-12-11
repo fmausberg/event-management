@@ -11,6 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Project-specific working conventions
 
 - Keep the interface consistent with the existing application. Before changing UI, inspect nearby pages and shared components and follow their established layout, spacing, typography, colors, controls, and interaction patterns. Prefer extending shared components over introducing a parallel visual style.
+- Never commit, amend, push, or publish branches. Prepare changes only: you may create or switch to a working branch, but leave all changes uncommitted in the working tree so the user can review the changed files and commit and publish them personally. When work is ready, suggest a commit message instead of committing.
 - Do not run the full test suite, lint, type checks, or build by default. Run these checks only when the user explicitly asks for them. If a task explicitly asks for verification, clarify which checks are requested from the wording and keep them scoped to the change.
 - When adding a Prisma migration, use the existing timestamped directory convention: `YYYYMMDDHHMMSS_descriptive_name` (for example, `20261030170000_trainer_reminder_multiple_requests`). Do not rename or rewrite migrations that have already been applied or committed. Describe any required migration and deployment steps to the user.
 - Do not create or apply a production migration unless the requested task requires a schema change. Follow the repository's existing Prisma migration workflow and never use `migrate dev` or `db push` against production.

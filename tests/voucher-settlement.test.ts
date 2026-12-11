@@ -18,7 +18,7 @@ function fixture(payable = 1000, discount = false) {
       discountAmountMinor: discount ? 2000 : 0, voucherAmountMinor: discount ? 0 : 2000, payableAmountMinor: payable },
     payment: payable ? { status: "PAID", amount: payable, currency: "EUR" } : null,
     voucherRedemption: discount ? item : null, voucherBalanceUses: discount ? [] : [item] };
-  const payment = { id: "payment", bookingId: "booking", status: "PENDING", amount: payable, currency: "EUR", stripeAccountId: "account", checkoutSessionId: null, booking };
+  const payment = { id: "payment", bookingId: "booking", status: "PENDING", amount: payable, currency: "EUR", stripeAccountId: "account", checkoutSessionId: null, checkoutRequest: { metadata: { paymentId: "payment" } }, booking };
   const tx = {
     $queryRaw: vi.fn(),
     booking: { findUniqueOrThrow: vi.fn(async () => booking), findUnique: vi.fn(async () => booking), update: vi.fn(async ({ data }) => Object.assign(booking, data)) },

@@ -8,19 +8,21 @@ import { euroAmount } from "@/lib/payments/stripe";
 import { POST } from "@/app/api/webhooks/stripe/route";
 import { decryptTicketCode } from "@/lib/tickets/code-encryption";
 
-const { db, stripe, sendMail } = vi.hoisted(() => ({
+const { db, stripe, sendMail, queueBookingNotification } = vi.hoisted(() => ({
   db: {
-    $transaction: vi.fn(), payment: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() }, booking: { update: vi.fn() },
+    $transaction: vi.fn(), payment: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn() }, booking: { update: vi.fn() },
     ticket: { createMany: vi.fn(), updateMany: vi.fn() },
     stripeWebhookEvent: { findUnique: vi.fn(), create: vi.fn() },
     ticketMail: { create: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
   },
   stripe: { checkout: { sessions: { create: vi.fn(), retrieve: vi.fn() } }, webhooks: { constructEvent: vi.fn() } },
   sendMail: vi.fn(),
+  queueBookingNotification: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 vi.mock("@/lib/mail", () => ({ sendMail }));
+vi.mock("@/lib/companies/notifications", async (original) => ({ ...await original<typeof import("@/lib/companies/notifications")>(), queueBookingNotification }));
 vi.mock("@/lib/payments/stripe", async (original) => ({ ...await original<typeof import("@/lib/payments/stripe")>(), getStripe: () => stripe }));
 
 function payment() {
@@ -40,6 +42,7 @@ beforeEach(() => {
   vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_test");
   db.$transaction.mockImplementation(async (fn) => fn(db));
   db.payment.findUnique.mockResolvedValue(payment());
+  db.payment.findUniqueOrThrow.mockResolvedValue(payment());
   db.stripeWebhookEvent.findUnique.mockResolvedValue(null);
   db.ticketMail.updateMany.mockResolvedValue({ count: 0 });
 });
@@ -63,6 +66,7 @@ it("confirms paid bookings and persists encrypted ticket mail atomically", async
     expect(JSON.stringify(tickets)).not.toContain(code);
   }
   expect(sendMail).not.toHaveBeenCalled();
+  expect(queueBookingNotification).toHaveBeenCalledExactlyOnceWith(db, "booking-1");
   expect(db.stripeWebhookEvent.create).toHaveBeenCalledWith({ data: { id: "evt_1" } });
 });
 it.each([
@@ -117,6 +121,7 @@ it("does not undo paid bookings when expiry events arrive late", async () => {
 });
 it("retries the same checkout with frozen parameters and connected-account idempotency", async () => {
   const p = { ...payment(), checkoutSessionId: null } as Payment;
+  db.payment.findUniqueOrThrow.mockResolvedValue(p);
   stripe.checkout.sessions.create.mockResolvedValue(session());
   db.payment.update.mockRejectedValueOnce(new Error("connection lost after Stripe committed"));
   await expect(ensureCheckout(p)).rejects.toThrow();
@@ -125,7 +130,9 @@ it("retries the same checkout with frozen parameters and connected-account idemp
   expect(stripe.checkout.sessions.create).toHaveBeenCalledWith(p.checkoutRequest, { stripeAccount: "acct_company", idempotencyKey: "ticket-checkout-payment-1" });
 });
 it("does not create a new checkout after the idempotency retention window", async () => {
-  await expect(ensureCheckout({ ...payment(), checkoutSessionId: null, createdAt: new Date(0) } as Payment)).rejects.toThrow("manual reconciliation");
+  const p = { ...payment(), checkoutSessionId: null, createdAt: new Date(0) } as Payment;
+  db.payment.findUniqueOrThrow.mockResolvedValue(p);
+  await expect(ensureCheckout(p)).rejects.toThrow("manual reconciliation");
   expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 });
 it("migrates a definitively rejected legacy request with a stable versioned retry key", async () => {
@@ -133,6 +140,7 @@ it("migrates a definitively rejected legacy request with a stable versioned retr
   stripe.checkout.sessions.create.mockRejectedValueOnce(new Stripe.errors.StripeInvalidRequestError({ param: "payment_method_types", message: "The payment_method_types parameter is no longer supported" })).mockResolvedValueOnce(session());
   const updated = { ...p, checkoutRequest: { mode: "payment", allowed_payment_method_types: ["card"], expires_at: 12345, metadata: { checkoutRequestVersion: "card-filter-v2" } } };
   db.payment.update.mockResolvedValueOnce(updated);
+  db.payment.findUniqueOrThrow.mockResolvedValueOnce(p).mockResolvedValueOnce(updated);
   await ensureCheckout(p);
   expect(stripe.checkout.sessions.create.mock.calls[1]).toEqual([updated.checkoutRequest, { stripeAccount: "acct_company", idempotencyKey: "ticket-checkout-payment-1-card-filter-v2" }]);
   expect(db.payment.update.mock.calls[0][0].data.checkoutRequest).toEqual(updated.checkoutRequest);
@@ -140,12 +148,14 @@ it("migrates a definitively rejected legacy request with a stable versioned retr
 });
 it("does not rewrite a legacy request on an ambiguous network failure", async () => {
   const p = { ...payment(), checkoutSessionId: null, checkoutRequest: { mode: "payment", payment_method_types: ["card"] } } as Payment;
+  db.payment.findUniqueOrThrow.mockResolvedValue(p);
   stripe.checkout.sessions.create.mockRejectedValue(new Error("network failure"));
   await expect(ensureCheckout(p)).rejects.toThrow("network failure");
   expect(db.payment.update).not.toHaveBeenCalled();
 });
 it("releases a never-created checkout only on a definitive expired-parameter rejection", async () => {
   const p = { ...payment(), checkoutSessionId: null, checkoutRequest: { expires_at: Math.floor(Date.now() / 1000) - 60 } } as Payment;
+  db.payment.findUniqueOrThrow.mockResolvedValue(p);
   stripe.checkout.sessions.create.mockRejectedValueOnce(new Error("connection lost"));
   await expect(ensureCheckout(p)).rejects.toThrow();
   expect(db.booking.update).not.toHaveBeenCalled();

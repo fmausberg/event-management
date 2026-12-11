@@ -4,13 +4,27 @@ import { createEvent, updateEvent, deleteEvent } from "@/app/admin/events/action
 import { removeEvent } from "@/lib/events/event-mutations";
 import type { EventFormState } from "@/lib/events/validate-event";
 
-const { db, revalidatePath, redirect, requireAdmin } = vi.hoisted(() => ({
-  requireAdmin: vi.fn(),
-  db: { event: { create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() } },
-  revalidatePath: vi.fn(),
-  redirect: vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); }),
-}));
+const { db, revalidatePath, redirect, requireAdmin, synchronizeTrainerConfirmation, deliverPendingVenueConfirmations } = vi.hoisted(() => {
+  const db = {
+    event: { create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() },
+    eventVenueApproval: { findUnique: vi.fn(), findFirst: vi.fn() },
+    $transaction: vi.fn(),
+  };
+  return {
+    requireAdmin: vi.fn(),
+    db,
+    revalidatePath: vi.fn(),
+    redirect: vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); }),
+    synchronizeTrainerConfirmation: vi.fn(),
+    deliverPendingVenueConfirmations: vi.fn(),
+  };
+});
+vi.mock("server-only", () => ({}));
+vi.mock("@/auth", () => ({ auth: async () => ({ user: { id: "admin" } }) }));
 vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
+vi.mock("@/lib/trainers/confirmation", () => ({ synchronizeTrainerConfirmation }));
+vi.mock("@/lib/venues/confirmation", () => ({ queueVenueConfirmations: vi.fn() }));
+vi.mock("@/lib/tickets/outbox", () => ({ deliverPendingVenueConfirmations }));
 vi.mock("@/lib/auth/require-admin", () => ({ requireAdmin }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect }));
@@ -24,6 +38,8 @@ function form() {
 }
 beforeEach(() => {
   requireAdmin.mockResolvedValue({ id: "admin", role: "ADMIN" });
+  db.$transaction.mockImplementation(async (work: (tx: typeof db) => unknown) => work(db));
+  db.eventVenueApproval.findUnique.mockResolvedValue(null);
   db.event.create.mockResolvedValue({ id: "event-1" });
   db.event.update.mockResolvedValue({ id: "event-1" });
   db.event.deleteMany.mockResolvedValue({ count: 1 });
@@ -54,6 +70,8 @@ describe("create and update actions", () => {
   it("updates only the requested event", async () => {
     await expect(updateEvent("event-1", initial, form())).rejects.toThrow("REDIRECT:/admin/events");
     expect(db.event.update).toHaveBeenCalledWith({ where: { id: "event-1" }, data: expect.objectContaining({ name: "Veranstaltung", maxSeats: 30 }) });
+    expect(synchronizeTrainerConfirmation).toHaveBeenCalledWith(db, "event-1");
+    expect(deliverPendingVenueConfirmations).toHaveBeenCalled();
     expect(revalidatePath).toHaveBeenCalledWith("/admin/events");
   });
 
@@ -67,7 +85,7 @@ describe("create and update actions", () => {
   });
 
   it("does not save invalid updates", async () => {
-    const data = form(); data.set("maxSeats", "0");
+    const data = form(); data.set("maxSeats", "-1");
     expect((await updateEvent("event-1", initial, data)).errors?.maxSeats).toBeTruthy();
     expect(db.event.update).not.toHaveBeenCalled();
   });
