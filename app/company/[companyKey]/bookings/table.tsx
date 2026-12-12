@@ -27,6 +27,11 @@ const statuses = { CONFIRMED: "Bestätigt", CANCELLED: "Storniert", PENDING_PAYM
 
 const statusColors = { CONFIRMED: "bg-green-100 text-green-800", CANCELLED: "bg-red-100 text-red-800", PENDING_PAYMENT: "bg-yellow-100 text-yellow-800", EXPIRED: "bg-zinc-200 text-zinc-700" };
 
+const statusOrder = ["CONFIRMED", "PENDING_PAYMENT", "EXPIRED", "CANCELLED"] as const;
+
+// Abgelaufene und stornierte Buchungen sind standardmäßig ausgeblendet und können per Filter eingeblendet werden.
+const defaultStatusFilter: Row["status"][] = ["CONFIRMED", "PENDING_PAYMENT", "CANCELLED"];
+
 const eventDateTime = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
 
 const columns = [
@@ -155,7 +160,12 @@ export function CompanyBookings({ company, bookings, noteSummaries, now, selecte
 
   const [query, setQuery] = useState("");
 
-  const visible = bookings.filter(row => [row.number, row.customerName, row.customerEmail, row.event.name, bookingSource(row), row.externalBookingId].join(" ").toLocaleLowerCase("de-DE").includes(query.trim().toLocaleLowerCase("de-DE")));
+  const [statusFilter, setStatusFilter] = useState<Row["status"][]>(() => {
+    const selectedStatus = bookings.find(row => row.id === selectedBookingId)?.status;
+    return selectedStatus && !defaultStatusFilter.includes(selectedStatus) ? [...defaultStatusFilter, selectedStatus] : defaultStatusFilter;
+  });
+
+  const visible = bookings.filter(row => statusFilter.includes(row.status)).filter(row => [row.number, row.customerName, row.customerEmail, row.event.name, bookingSource(row), row.externalBookingId].join(" ").toLocaleLowerCase("de-DE").includes(query.trim().toLocaleLowerCase("de-DE")));
 
   const past = (row: Row) => row.event.endsAt !== null && new Date(row.event.endsAt).getTime() <= now;
 
@@ -165,7 +175,25 @@ export function CompanyBookings({ company, bookings, noteSummaries, now, selecte
 
     {selectedBookingId && !bookings.some(row => row.id === selectedBookingId) && <p role="status">Die verlinkte Buchung wurde nicht gefunden.</p>}
 
-    <label className="max-w-md">Buchungen durchsuchen<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, E-Mail, Event oder Buchungsnummer …" className="mt-1 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700" /></label>
+    <div className="flex flex-col gap-4">
+
+      <label className="max-w-md">Buchungen durchsuchen<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, E-Mail, Event oder Buchungsnummer …" className="mt-1 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700" /></label>
+
+      <fieldset className="flex flex-wrap items-center gap-2">
+
+        <legend className="mb-1 w-full text-sm">Status anzeigen</legend>
+
+        {statusOrder.map(status => {
+          const checked = statusFilter.includes(status);
+          return <label key={status} className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold focus-within:outline-2 focus-within:outline-primary-600 ${checked ? `border-transparent ${statusColors[status]}` : "border-zinc-300 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"}`}>
+            <input type="checkbox" checked={checked} onChange={e => setStatusFilter(current => e.target.checked ? [...current, status] : current.filter(value => value !== status))} className="h-3.5 w-3.5 rounded border-zinc-300 accent-primary-600" />
+            {statuses[status]} ({bookings.filter(row => row.status === status).length})
+          </label>;
+        })}
+
+      </fieldset>
+
+    </div>
 
     <BookingSection title="Aktuelle Buchungen" rows={visible.filter(row => !past(row))} company={company} noteSummaries={noteSummaries} selectedBookingId={selectedBookingId} />
 
