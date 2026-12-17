@@ -9,13 +9,14 @@ import { createBookingToken, readBookingToken, readBookingConfirmationToken } fr
 import * as ticketTokens from "@/lib/tickets/public-token";
 import { revalidatePath } from "next/cache";
 import { sendMail } from "@/lib/mail";
+import { MARKETING_CONSENT_TEXT, TERMS_VERSION } from "@/lib/legal";
 import { decryptPaymentMail } from "@/lib/payments/mail";
 import { refreshConnectAccount } from "@/lib/payments/connect";
 import { ensureCheckout } from "@/lib/payments/checkout";
 vi.mock("@/lib/payments/connect", () => ({ refreshConnectAccount: vi.fn() }));
 vi.mock("@/lib/payments/checkout", () => ({ ensureCheckout: vi.fn() }));
 vi.mock("@/lib/mail", () => ({ sendMail: vi.fn() }));
-const { auth, db, rate } = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), db: { event: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, companyTaxRule: { findUnique: vi.fn() }, booking: { findUnique: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() }, bookingPrice: { create: vi.fn() }, payment: { findUniqueOrThrow: vi.fn(), create: vi.fn() }, ticket: { createMany: vi.fn() }, ticketMail: { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() }, $transaction: vi.fn() } }));
+const { auth, db, rate } = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), db: { marketingConsent: { findFirst: vi.fn(), create: vi.fn() }, mailOutbox: { create: vi.fn() }, event: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn() }, company: { findUniqueOrThrow: vi.fn() }, companyTaxRule: { findUnique: vi.fn() }, booking: { findUnique: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() }, bookingPrice: { create: vi.fn() }, payment: { findUniqueOrThrow: vi.fn(), create: vi.fn() }, ticket: { createMany: vi.fn() }, ticketMail: { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() }, $transaction: vi.fn() } }));
 vi.mock("@/lib/companies/notifications", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/companies/notifications")>(), queueBookingNotification: vi.fn() }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("server-only", () => ({}));
@@ -26,7 +27,7 @@ vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND
 const event = { id: "event-1", companyId: "company-1", name: "Yoga", shortdescription: "Yoga session", description: "Bring a mat.", trainerName: "Ada", status: "PUBLISHED", beginsAt: new Date("2099-10-16T08:00:00Z"), endsAt: new Date("2099-10-16T09:00:00Z"), maxSeats: 10, ticketPrice: { toFixed: () => "0.00" }, currency: "EUR", company: { slug: "yoga", name: "Studio" }, venue: null, eventSeries: null };
 function confirmedBooking(number = 42) { return { eventId: "event-1", number, status: "CONFIRMED", quantity: 2, userId: null, customerName: "Ada", customerEmail: "ada@example.com", voucherRedemption: null, voucherBalanceUses: [] }; }
 function form(token = createBookingToken("event-1", "0.00", "EUR"), overrides: Record<string, string> = {}) {
- const data = new FormData(); Object.entries({ token, name: " Ada ", email: " ADA@example.com ", quantity: "2", ...overrides }).forEach(([k, v]) => data.set(k, v)); return data;
+ const data = new FormData(); Object.entries({ token, name: " Ada ", email: " ADA@example.com ", quantity: "2", termsAccepted: "yes", ...overrides }).forEach(([k, v]) => data.set(k, v)); return data;
 }
 beforeEach(() => {
   vi.stubEnv("TICKET_CODE_ENCRYPTION_KEYS", JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
@@ -48,7 +49,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 it("creates a guest booking with normalized contact details, trusted status and event", async () => {
  const token = createBookingToken("event-1", "0.00", "EUR");
  expect(await bookPublicEvent("yoga", "event-1", {}, form(token, { userId: "foreign", status: "CANCELLED", ticketPrice: "0" }))).toMatchObject({ success: true, number: 42 });
- expect(db.booking.create).toHaveBeenCalledWith({ data: { id: readBookingToken(token)!.id, eventId: "event-1", userId: null, customerName: "Ada", customerEmail: "ada@example.com", quantity: 2, status: "PENDING_PAYMENT", reservedUntil: expect.any(Date), platform: null, origin: "PLATFORM", externalBookingId: null }, select: { number: true } });
+ expect(db.booking.create).toHaveBeenCalledWith({ data: { id: readBookingToken(token)!.id, eventId: "event-1", userId: null, customerName: "Ada", customerEmail: "ada@example.com", quantity: 2, status: "PENDING_PAYMENT", reservedUntil: expect.any(Date), platform: null, origin: "PLATFORM", externalBookingId: null, termsAcceptedAt: expect.any(Date), termsVersion: TERMS_VERSION }, select: { number: true } });
  expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
  expect(db.event.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "event-1", company: { slug: "yoga" } } }));
 });
@@ -256,6 +257,23 @@ it("requires authentic unexpired tokens for the correct event", async () => {
 it.each([{ name: " " }, { email: "invalid" }, { quantity: "0" }, { quantity: "1.5" }, { quantity: "-2" }])("rejects invalid input %j", async (input) => {
  const data = form(); Object.entries(input).forEach(([key, value]) => data.set(key, value));
  expect((await bookPublicEvent("yoga", "event-1", {}, data)).success).toBeUndefined(); expect(db.$transaction).not.toHaveBeenCalled();
+});
+it("requires the terms on the server and states the contract details in the confirmation", async () => {
+ expect((await bookPublicEvent("yoga", "event-1", {}, form(undefined, { termsAccepted: "" }))).message).toContain("AGB");
+ expect(db.$transaction).not.toHaveBeenCalled();
+ await bookPublicEvent("yoga", "event-1", {}, form());
+ const mail = decryptPaymentMail(db.ticketMail.create.mock.calls[0][0].data.encryptedMessage);
+ for (const body of [mail.text, mail.html]) { expect(body).toContain("Vertragspartner: Event Yoga GmbH"); expect(body).toContain("Stornierung: "); }
+});
+it("requests marketing consent only when ticked and never confirms it by booking", async () => {
+ await bookPublicEvent("yoga", "event-1", {}, form());
+ expect(db.marketingConsent.create).not.toHaveBeenCalled();
+ db.marketingConsent.create.mockResolvedValue({ id: "consent-1" });
+ expect((await bookPublicEvent("yoga", "event-1", {}, form(undefined, { marketingConsent: "yes" }))).success).toBe(true);
+ const data = db.marketingConsent.create.mock.calls[0][0].data;
+ expect(data).toMatchObject({ email: "ada@example.com", source: "BOOKING", consentText: MARKETING_CONSENT_TEXT });
+ expect(data).not.toHaveProperty("status");
+ expect(db.mailOutbox.create).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "MARKETING_CONFIRMATION", requestKey: "marketing-confirmation:consent-1" }) });
 });
 it("handles throttling and concurrency conflicts", async () => {
  rate.mockResolvedValue(false);

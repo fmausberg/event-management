@@ -11,6 +11,8 @@
 | `/events/[companySlug]/[eventId]` | Eventdetails und Buchung |
 | `/booking/payment/[token]` | Zahlung fortsetzen und Status prüfen |
 | `/tickets#<code>` | Öffentliches Ticket über geheimen Fragment-Link |
+| `/email/confirm#<token>` | Marketing-Einwilligung bestätigen |
+| `/email/unsubscribe#<token>` | Von Neuigkeiten oder Bewertungsanfragen abmelden |
 | `/account` | Kontoübersicht |
 | `/account/bookings` | Eigene Buchungen und Stornierungsaktionen |
 | `/account/eventmanagement` | Persönliche Eventübersicht |

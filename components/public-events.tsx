@@ -20,7 +20,7 @@ export function PublicEvents({ events, companyName, embedded = false }: { events
     return name ? [[name.toLocaleLowerCase("de-DE"), name] as const] : [];
   })).entries()].sort((a, b) => a[1].localeCompare(b[1], "de"));
   const visible = events.filter((e) => (!city || e.venue?.city?.trim().toLocaleLowerCase("de-DE") === city) && [e.name, e.shortdescription, e.company.name, e.venue?.name, e.venue?.city].join(" ").toLocaleLowerCase("de-DE").includes(search.toLocaleLowerCase("de-DE"))).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name, "de") : sort === "latest" ? b.beginsAt.localeCompare(a.beginsAt) : a.beginsAt.localeCompare(b.beginsAt));
-  return <main className="mx-auto w-full max-w-6xl px-5 pb-16 pt-4 sm:px-8">
+  return <main className="mx-auto w-full max-w-6xl flex-1 px-5 pb-16 pt-4 sm:px-8">
     {!embedded && <><h1 className="text-3xl font-semibold tracking-tight">{companyName ? `Veranstaltungen – ${companyName}` : "Veranstaltungen"}</h1><p className="mt-2 text-sm text-zinc-500">Entdecke dein nächstes Erlebnis.</p></>}
     <form onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); }} className="my-7 flex flex-wrap items-end gap-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
       <div className="min-w-48 flex-1">

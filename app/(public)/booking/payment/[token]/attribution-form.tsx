@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
+import { PrivacyNotice } from "@/components/legal-links";
 import { attributionSources } from "@/lib/bookings/attribution";
 import { submitAttribution, type AttributionState } from "./actions";
 
@@ -31,6 +32,7 @@ export function AttributionForm({ token }: { token: string }) {
         <button name="intent" value="save" className="inline-flex items-center justify-center rounded-lg bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 disabled:opacity-50">{pending ? "Wird gespeichert …" : "Speichern"}</button>
         <button name="intent" value="skip" formNoValidate className="px-2 py-2 text-sm underline">Überspringen</button>
       </div>
+      <PrivacyNotice />
     </fieldset>
   </form>;
 }

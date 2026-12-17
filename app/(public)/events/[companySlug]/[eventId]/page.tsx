@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicEventImage } from "@/components/public-event-image";
+import { LegalFooter } from "@/components/legal-links";
 import { PublicHeader } from "@/components/public-events";
 import { PublicBookingForm } from "@/components/public-booking-form";
 import { MobileBookingLink } from "@/components/mobile-booking-link";
@@ -23,14 +24,14 @@ export default async function EventDetailsPage({ params }: { params: Promise<{ c
         event = await getBookableEvent(companySlug, eventId);
         if (event && event.available > 0 && event.beginsAt > new Date()) token = createBookingToken(event.id, event.ticketPrice, event.currency);
     } catch {
-        return <div className="min-h-dvh border-t-[3px] border-primary-600 bg-white text-zinc-900">{!signedIn && <PublicHeader />}<main className="mx-auto max-w-6xl p-8"><h1 className="text-2xl font-semibold">Veranstaltungsdetails</h1><p role="alert" className="mt-4">Die Veranstaltung konnte gerade nicht geladen werden. Bitte lade die Seite erneut.</p></main></div>;
+        return <div className="flex flex-col min-h-dvh border-t-[3px] border-primary-600 bg-white text-zinc-900">{!signedIn && <PublicHeader />}<main className="mx-auto w-full max-w-6xl flex-1 p-8"><h1 className="text-2xl font-semibold">Veranstaltungsdetails</h1><p role="alert" className="mt-4">Die Veranstaltung konnte gerade nicht geladen werden. Bitte lade die Seite erneut.</p></main><LegalFooter light /></div>;
     }
     if (!event) notFound();
     const date = new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
     const image = event.imageUrl;
-    return <div className="min-h-dvh border-t-[3px] border-primary-600 bg-white text-zinc-900">{!signedIn && <PublicHeader />}
+    return <div className="flex flex-col min-h-dvh border-t-[3px] border-primary-600 bg-white text-zinc-900">{!signedIn && <PublicHeader />}
         {token && <MobileBookingLink />}
-        <main className="mx-auto max-w-6xl px-5 pb-16 pt-4 sm:px-8"><Link href="/events" className="text-sm text-primary-700 hover:underline">← Alle Veranstaltungen</Link>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-5 pb-16 pt-4 sm:px-8"><Link href="/events" className="text-sm text-primary-700 hover:underline">← Alle Veranstaltungen</Link>
             <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
                 <article>
                     <PublicEventImage key={image} imageUrl={image} variant="detail" eager />
@@ -66,5 +67,6 @@ export default async function EventDetailsPage({ params }: { params: Promise<{ c
                 <aside id="event-booking" tabIndex={-1} aria-label="Buchung" className="scroll-mt-24 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 lg:sticky lg:top-6 lg:scroll-mt-6"><PublicBookingForm initialName={signedIn ? session?.user?.name ?? "" : ""} initialEmail={signedIn ? session?.user?.email ?? "" : ""} slug={companySlug} eventId={event.id} token={token} price={event.ticketPrice} currency={event.currency} available={event.available} started={event.beginsAt <= new Date()} /></aside>
             </div>
         </main>
+        <LegalFooter light />
     </div>;
 }

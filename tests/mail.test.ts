@@ -127,4 +127,7 @@ it("adds the footer inside HTML documents linking to the external imprint", asyn
   expect(sent.html).toContain('href="https://event-yoga.com/impressum/"');
   expect(sent.html.indexOf("Eventverwaltung GBR")).toBeLessThan(sent.html.indexOf("</body>"));
   expect(sent.text).toContain("https://event-yoga.com/impressum/");
+  expect(sent.html).toContain('href="https://event-yoga.com/datenschutz/"');
+  expect(sent.text).toContain("https://event-yoga.com/datenschutz/");
+  for (const body of [sent.html, sent.text]) { expect(body).toContain("https://event-yoga.com/agbs/"); expect(body).toContain("kein Widerrufsrecht"); }
 });

@@ -103,8 +103,9 @@ it("rejects expired tokens, future events and non-attendance on reads and writes
   expect(db.eventReview.updateMany).not.toHaveBeenCalled();
 });
 it("renders five mail links with one secret, distinct ratings and escaped content", () => {
-  const mail = eventReviewMessage('<script>"Yoga"</script>', "https://example.com", token);
-  const links = [...mail.html.matchAll(/href="([^"]+)"/g)].map(match => new URL(match[1].replaceAll("&amp;", "&")));
+  const mail = eventReviewMessage('<script>"Yoga"</script>', "https://example.com", token, "https://example.com/email/unsubscribe#stop");
+  for (const body of [mail.text, mail.html]) expect(body).toContain("https://example.com/email/unsubscribe#stop");
+  const links = [...mail.html.matchAll(/href="([^"]+)"/g)].map(match => new URL(match[1].replaceAll("&amp;", "&"))).filter(url => url.pathname !== "/email/unsubscribe");
   expect(links).toHaveLength(5);
   links.forEach((url, index) => {
     expect(url.pathname).toBe("/reviews"); expect(url.search).toBe("");

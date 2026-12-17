@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getPrisma } from "@/lib/db/prisma";
 import { requireEventTicketAccess } from "@/lib/tickets/access";
 import { MemberAccessError } from "@/lib/companies/members";
+import { unsubscribeLink } from "@/lib/email-preferences/token";
+import { mayInviteToReview } from "./eligibility";
 import { hashReviewToken } from "./token";
 import { REVIEW_LIFETIME_MS } from "./validation";
 import { encryptPaymentMail } from "@/lib/payments/mail";
@@ -24,12 +26,14 @@ export async function resendReviewInvitation(slug: string, eventId: string, tick
   const result = await db.$transaction(async tx => {
     const now = new Date();
     const ticket = await tx.ticket.findFirst({ where: { id: ticketId, booking: { eventId, event: { companyId: company.id } } },
-      include: { booking: { include: { user: { select: { email: true } }, event: true } } } });
+      include: { booking: { include: { user: { select: { email: true } }, event: true, price: { select: { payableAmountMinor: true, voucherAmountMinor: true } } } } } });
     if (!ticket?.checkedInAt) return { message: "Das Ticket wurde noch nicht eingelöst." };
     const { booking } = ticket;
     if (!booking.event.endsAt || booking.event.endsAt > now || !["PUBLISHED", "COMPLETED"].includes(booking.event.status)) return { message: "Bewertungsaufforderungen sind erst nach Eventende möglich." };
     const recipientEmail = (booking.customerEmail ?? booking.user?.email ?? "").trim().toLowerCase();
     if (!z.email().safeParse(recipientEmail).success) return { message: "Keine gültige Buchungs-E-Mail vorhanden." };
+    if (!mayInviteToReview(booking)) return { message: "Bewertungsaufforderungen sind nur für bezahlte Buchungen über das aktuelle Buchungsformular möglich." };
+    if (await tx.emailOptOut.findUnique({ where: { email_kind: { email: recipientEmail, kind: "REVIEW_INVITATION" } } })) return { message: "Diese Person hat sich von Bewertungsaufforderungen abgemeldet." };
     let review = await tx.eventReview.findUnique({ where: { eventId_recipientEmail: { eventId, recipientEmail } } });
     if (review?.status === "COMPLETED") return { message: "Die Bewertung wurde bereits abgegeben." };
     const previous = await tx.eventReviewResendToken.findUnique({ where: { requestId } });
@@ -47,7 +51,7 @@ export async function resendReviewInvitation(slug: string, eventId: string, tick
     await tx.eventReviewResendToken.create({ data: { requestId, tokenHash, reviewId: review.id } });
     // Reuse the existing delivery slot. Serializable isolation + lease check keeps
     // a manual resend from replacing a message while another worker is sending it.
-    const payload = { encryptedMessage: encryptPaymentMail({ to: recipientEmail, ...eventReviewMessage(booking.event.name, accountOrigin(), token) }),
+    const payload = { encryptedMessage: encryptPaymentMail({ to: recipientEmail, ...eventReviewMessage(booking.event.name, accountOrigin(), token, unsubscribeLink("REVIEW_INVITATION", recipientEmail)) }),
       sentAt: null, cancelledAt: null, lockToken: null, lockedUntil: null, availableAt: now, attempts: 0, lastError: null };
     const queued = await tx.mailOutbox.upsert({ where: { reviewId: review.id },
       create: { reviewId: review.id, kind: "EVENT_REVIEW", requestKey: `event-review:${review.id}`, ...payload }, update: payload });

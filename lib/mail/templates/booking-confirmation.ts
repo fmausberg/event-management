@@ -1,3 +1,6 @@
+import { cancellationPolicyText } from "@/lib/cancellations/policy";
+import { LEGAL_ENTITY } from "@/lib/legal";
+
 export type BookingConfirmation = {
   customerName: string;
   bookingNumber: number;
@@ -6,6 +9,8 @@ export type BookingConfirmation = {
   quantity: number;
   ticketLinks?: string[];
   managementLink?: string;
+  /** Only for bookings made by accepting the terms. Terms and withdrawal notice are in the shared footer. */
+  contract?: { freeCancellationMinutes: number | null };
 };
 
 function escapeHtml(value: string) {
@@ -35,6 +40,8 @@ Dein Event-Management-Team`;
   const links = data.ticketLinks ?? [];
   const ticketText = links.length ? "\n\nDeine Tickets (ein Link pro Platz):\n" + links.map((url, index) => `Ticket ${index + 1}: ${url}`).join("\n") + "\nBitte behandle diese Links vertraulich." : "";
   const managementText = data.managementLink ? `\n\nBuchung verwalten / stornieren:\n${data.managementLink}\nDieser Link funktioniert ohne Anmeldung und gilt für die gesamte Buchung mit allen Tickets. Gib beim Weiterleiten einzelner Tickets nur den jeweiligen Ticketlink weiter, nicht diesen Verwaltungslink.` : "";
+  const cancellation = data.contract ? cancellationPolicyText(data.contract.freeCancellationMinutes) : "";
+  const contractText = data.contract ? `\n\nInformationen zu deinem Vertrag:\nVertragspartner: ${LEGAL_ENTITY}\nStornierung: ${cancellation}` : "";
   // HTML layout: greeting, booking details, closing, individual ticket buttons.
   const html = `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#18181b;max-width:600px;margin:auto">
@@ -77,7 +84,12 @@ Dein Event-Management-Team`;
         <p>Hier kannst du ohne Anmeldung die gesamte Buchung mit allen Tickets gemäß den Stornierungsbedingungen stornieren oder eine Stornierung anfragen.</p>
         <p>Gib beim Weiterleiten einzelner Tickets nur den jeweiligen Ticketlink weiter, nicht diesen Verwaltungslink.</p>
       ` : ""}
+      ${data.contract ? `
+        <h2>Informationen zu deinem Vertrag</h2>
+        <p>Vertragspartner: ${escapeHtml(LEGAL_ENTITY)}</p>
+        <p>Stornierung: ${escapeHtml(cancellation)}</p>
+      ` : ""}
     </div>
   `;
-  return { subject, text: text + ticketText + managementText, html };
+  return { subject, text: text + ticketText + managementText + contractText, html };
 }

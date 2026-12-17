@@ -2,11 +2,14 @@
 import { UnsavedChangesForm } from "@/components/unsaved-changes";
 import { useActionState, useState, useTransition } from "react";
 import { redirect } from "next/navigation";
+import { LegalLink, PrivacyNotice } from "@/components/legal-links";
+import { LEGAL_ENTITY, MARKETING_CONSENT_TEXT, NO_WITHDRAWAL_SHORT_TEXT, TERMS_URL } from "@/lib/legal";
 import { bookPublicEvent, previewPublicVoucher, type PublicBookingState, type PublicVoucherState } from "@/app/(public)/events/[companySlug]/[eventId]/actions";
 export function PublicBookingForm({ slug, eventId, token, price, currency, available, started, initialName = "", initialEmail = "" }: { slug: string; eventId: string; token: string; price: string; currency: string; available: number; started: boolean; initialName?: string; initialEmail?: string }) {
     const [quantity, setQuantity] = useState("1");
     const [email, setEmail] = useState(initialEmail);
     const [code, setCode] = useState("");
+    const [termsAccepted, setTermsAccepted] = useState(false);
     const [checking, startChecking] = useTransition();
     const [preview, setPreview] = useState<{ key: string; result: PublicVoucherState } | null>(null);
     const previewKey = JSON.stringify([quantity, email, code]);
@@ -56,8 +59,17 @@ export function PublicBookingForm({ slug, eventId, token, price, currency, avail
             {code.trim() && !quoted && <p className="text-xs text-zinc-600">Bitte prüfe den Gutschein für die aktuelle Anzahl und E-Mail-Adresse.</p>}
             {quoted && <p className="text-xs text-zinc-600">Der Gutschein wird beim Buchen erneut geprüft. {quoted.requiresCheckout ? "Den Restbetrag bezahlst du über Stripe." : "Es ist keine Online-Zahlung nötig."}</p>}
         </div>
-        <p className="text-xs leading-relaxed text-zinc-500">Hier buchst du deine Plätze direkt beim Veranstalter. Kostenpflichtige Tickets bezahlst du im nächsten Schritt sicher über Stripe. Deine Tickets erhältst du nach bestätigter Zahlung per E-Mail.</p>
+        <p className="text-xs leading-relaxed text-zinc-500">Hier buchst du deine Plätze bei der {LEGAL_ENTITY}. Kostenpflichtige Tickets bezahlst du im nächsten Schritt sicher über Stripe. Deine Tickets erhältst du nach bestätigter Zahlung per E-Mail.</p>
+        <fieldset disabled={pending || checking} className="space-y-3 border-t border-zinc-100 pt-4 text-sm">
+            <label className="flex items-start gap-2"><input type="checkbox" name="termsAccepted" value="yes" required checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} className="mt-1" /><span>Ich akzeptiere die <LegalLink href={TERMS_URL}>AGB</LegalLink> der {LEGAL_ENTITY}.<span aria-hidden="true" className="ml-1 text-red-600">*</span></span></label>
+            <label className="flex items-start gap-2"><input type="checkbox" name="marketingConsent" value="yes" aria-describedby="marketing-consent-help" className="mt-1" /><span>{MARKETING_CONSENT_TEXT} (optional)</span></label>
+            <p id="marketing-consent-help" className="text-xs leading-relaxed text-zinc-500">Für die Neuigkeiten erhältst du eine separate E-Mail, in der du deine Anmeldung bestätigst.</p>
+        </fieldset>
+        <div className="space-y-2 text-xs leading-relaxed text-zinc-500">
+            <p>{NO_WITHDRAWAL_SHORT_TEXT}</p>
+            <PrivacyNotice className="" />
+        </div>
         {state.message && <p role="alert" className="text-sm text-red-700">{state.message}</p>}
-        <button disabled={pending || checking || !!code.trim() && !quoted} className="w-full rounded-md bg-accent-500 px-5 py-3 font-semibold text-zinc-950 hover:bg-accent-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-50">{pending ? "Wird gebucht …" : (quoted ? quoted.requiresCheckout : Number(price) > 0) ? "Zahlungspflichtig buchen" : "Jetzt buchen"}</button>
+        <button disabled={pending || checking || !termsAccepted || !!code.trim() && !quoted} className="w-full rounded-md bg-accent-500 px-5 py-3 font-semibold text-zinc-950 hover:bg-accent-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-50">{pending ? "Wird gebucht …" : (quoted ? quoted.requiresCheckout : Number(price) > 0) ? "Zahlungspflichtig buchen" : "Jetzt buchen"}</button>
     </UnsavedChangesForm>;
 }

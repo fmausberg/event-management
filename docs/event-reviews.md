@@ -20,6 +20,16 @@ finale Abgabe gesperrt. Manueller Neuversand verlängert die gemeinsame Gültigk
 auf 30 Tage ab Neuversand. Dafür ist zusätzlich die Migration
 `20261030160000_review_resend_tokens` erforderlich.
 
+## Widerspruch und zulässige Buchungen
+
+Bewertungsanfragen gelten als Werbung. Automatischer und manueller Versand sind
+daher auf bezahlte Buchungen über das öffentliche Formular begrenzt, erkennbar an
+`Booking.termsAcceptedAt`. Das Formular kündigt die Anfragen bewusst nicht an; damit
+ist die Bestandskunden-Ausnahme (§ 7 Abs. 3 UWG) nicht vollständig erfüllt. Kostenlose,
+manuelle, importierte und vor dieser Umstellung erstellte Buchungen erhalten keine
+Einladung. Jede Mail enthält einen Abmeldelink; Widersprüche stehen in `EmailOptOut`
+und werden auch unmittelbar vor dem Versand geprüft. Siehe [Einwilligungen](privacy-consents.md).
+
 ## Teilnahme und Zuordnung
 
 `Ticket.checkedInAt != null` entspricht einer eingelösten Teilnahme; ein eigener

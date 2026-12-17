@@ -106,6 +106,17 @@ enum MailOutboxKind {
   TRAINER_REMINDER
   EVENT_REVIEW
   TRAINER_CONFIRMATION
+  MARKETING_CONFIRMATION
+}
+
+enum MarketingConsentStatus {
+  PENDING
+  CONFIRMED
+  REVOKED
+}
+
+enum EmailOptOutKind {
+  REVIEW_INVITATION
 }
 
 model User {
@@ -517,6 +528,9 @@ model Booking {
   importData        Json?
   // Answer to "Wie bist du auf uns aufmerksam geworden?" after Stripe checkout (or {skipped: true}).
   attribution       Json?
+  // Set only by the public booking form; version is the "Stand" of the linked terms.
+  termsAcceptedAt   DateTime?
+  termsVersion      String?
 
   // n:1 Relationen
   // CSV import that last wrote this booking.
@@ -1004,6 +1018,47 @@ model EventReview {
 }
 
 // Additional bearer hashes let manual reminders preserve previously emailed links.
+// One row per opt-in request; confirmed and revoked rows are kept as proof.
+model MarketingConsent {
+  // ID & number
+  id String @id @default(cuid())
+
+  // Attribute
+  email            String
+  status           MarketingConsentStatus @default(PENDING)
+  source           String
+  textVersion      String
+  consentText      String
+  confirmTokenHash String                 @unique
+  confirmExpiresAt DateTime
+  confirmedAt      DateTime?
+  revokedAt        DateTime?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Indizes
+  @@index([email, status])
+  @@index([status, confirmExpiresAt])
+}
+
+// Objections to mails that need no prior consent.
+model EmailOptOut {
+  // ID & number
+  id String @id @default(cuid())
+
+  // Attribute
+  email String
+  kind  EmailOptOutKind
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Indizes
+  @@unique([email, kind])
+}
+
 model EventReviewResendToken {
   // ID & number
   tokenHash String @id

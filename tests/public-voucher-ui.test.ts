@@ -37,7 +37,10 @@ it("checks on click and shows loading for five seconds without locking further a
   expect(host.textContent).toContain("Ungültiger Code");
   expect(button.querySelector(".animate-spin")).toBeNull();
   await code("");
-  expect(host.querySelector<HTMLButtonElement>('button:not([type="button"])')!.disabled).toBe(false);
+  const submit = host.querySelector<HTMLButtonElement>('button:not([type="button"])')!;
+  expect(submit.disabled).toBe(true);
+  await act(async () => host.querySelector<HTMLInputElement>('input[name="termsAccepted"]')!.click());
+  expect(submit.disabled).toBe(false);
 });
 
 it("waits for a slower server and also delays technical errors", async () => {

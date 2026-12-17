@@ -51,7 +51,7 @@ export function GuestBookingManagement() {
     void load();
     return () => { active = false; };
   }, []);
-  return <main className="mx-auto w-full max-w-2xl px-5 py-10">
+  return <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10">
     {loaded?.state.booking ? <BookingDetails token={loaded.token} initial={loaded.state.booking} /> : <section className="rounded-xl border border-zinc-200 p-6 dark:border-zinc-800"><h1 className="text-2xl font-semibold">Buchung verwalten</h1><p role="status" className="mt-4">{loaded?.state.message ?? "Buchung wird geladen …"}</p></section>}
   </main>;
 }

@@ -120,7 +120,7 @@ export async function sendMail(input: MailMessage): Promise<{ messageId: string 
   const mode = getTransportMode();
   const config = mode === "smtp" ? getMailer() : getGraphConfig();
   try {
-    const footer = mailFooter(parsed.data.to, "https://event-yoga.com/impressum/");
+    const footer = mailFooter(parsed.data.to);
     const content = parsed.data.html ?? `<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;line-height:1.6">${escapeHtml(parsed.data.text).replace(/\n/g, "<br>")}</div>`;
     const html = /<\/body\s*>/i.test(content)
       ? content.replace(/<\/body\s*>/i, () => `${footer.html}</body>`)

@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { oauthLogin } from "@/app/(auth)/actions";
 import { getOAuthProviders } from "@/lib/auth/providers";
 import { AuthForm } from "./auth-form";
+import { PrivacyNotice } from "./legal-links";
 
 export async function AuthPage({ mode, error, registered, returnTo }: {
   mode: "login" | "register"; error?: string; registered?: boolean; returnTo?: string;
@@ -29,10 +30,12 @@ export async function AuthPage({ mode, error, registered, returnTo }: {
         <p className="mb-6 mt-2 text-sm text-zinc-600 dark:text-zinc-400">{registering ? "Registriere dich für die Veranstaltungsverwaltung." : "Melde dich bei der Veranstaltungsverwaltung an."}</p>
         {error && <p role="alert" className="mb-5 text-sm text-red-700 dark:text-red-400">{errorMessage}</p>}
         {registered && <p role="status" className="mb-5 text-sm text-green-700 dark:text-green-400">Dein Konto wurde erstellt. Bitte bestätige deine E-Mail-Adresse, bevor du dich anmeldest.</p>}
+        {registering && <PrivacyNotice className="mb-5 text-sm text-zinc-600 dark:text-zinc-400" />}
         <AuthForm mode={mode} returnTo={destination} />
         <Link href={`/verify-email?returnTo=${encodeURIComponent(destination)}`} className="mt-4 block text-sm text-primary-700 underline dark:text-primary-300">E-Mail bestätigen / Bestätigungslink erneut anfordern</Link>
         {providers.length > 0 && <div className="mt-6 space-y-3 border-t border-zinc-200 pt-6 dark:border-zinc-800">
           <p className="text-center text-sm text-zinc-500">Oder mit einem Anbieter fortfahren</p>
+          {!registering && <PrivacyNotice />}
           {providers.map((provider) => <form key={provider.id} action={oauthLogin}>
             <input type="hidden" name="returnTo" value={destination} />
             <input type="hidden" name="provider" value={provider.id} />

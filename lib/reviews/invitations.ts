@@ -6,6 +6,8 @@ import { accountOrigin } from "@/lib/auth/verification";
 import { encryptPaymentMail } from "@/lib/payments/mail";
 import { deliverEncryptedMail } from "@/lib/tickets/outbox";
 import { eventReviewMessage } from "@/lib/mail/templates/event-review";
+import { unsubscribeLink } from "@/lib/email-preferences/token";
+import { mayInviteToReview } from "./eligibility";
 import { hashReviewToken } from "./token";
 import { REVIEW_LIFETIME_MS } from "./validation";
 
@@ -27,6 +29,10 @@ export async function enqueueDueReviews(now = new Date()) {
         AND coalesce(b."customerEmail", u.email) IS NOT NULL
         AND trim(coalesce(b."customerEmail", u.email)) <> ''
         AND EXISTS (SELECT 1 FROM "Ticket" t WHERE t."bookingId" = b.id AND t."checkedInAt" IS NOT NULL)
+        AND b."termsAcceptedAt" IS NOT NULL
+        AND EXISTS (SELECT 1 FROM "BookingPrice" p WHERE p."bookingId" = b.id AND p."payableAmountMinor" + p."voucherAmountMinor" > 0)
+        AND NOT EXISTS (SELECT 1 FROM "EmailOptOut" o WHERE o.kind = 'REVIEW_INVITATION'
+        AND o.email = lower(trim(coalesce(b."customerEmail", u.email))))
         AND NOT EXISTS (SELECT 1 FROM "EventReview" r WHERE r."eventId" = b."eventId"
           AND r."recipientEmail" = lower(trim(coalesce(b."customerEmail", u.email))))
       ORDER BY b."eventId", lower(trim(coalesce(b."customerEmail", u.email))), b.id
@@ -40,11 +46,14 @@ export async function enqueueDueReviews(now = new Date()) {
         queued += await db.$transaction(async tx => {
           const booking = await tx.booking.findUnique({ where: { id: candidate.id }, include: {
             user: { select: { email: true } }, event: true,
+            price: { select: { payableAmountMinor: true, voucherAmountMinor: true } },
             tickets: { where: { checkedInAt: { not: null } }, orderBy: { id: "asc" }, take: 1 },
           } });
           if (!booking?.tickets.length || !booking.event.endsAt || booking.event.endsAt > now || !["PUBLISHED", "COMPLETED"].includes(booking.event.status)) return 0;
+          if (!mayInviteToReview(booking)) return 0;
           const recipientEmail = (booking.customerEmail ?? booking.user?.email ?? "").trim().toLowerCase();
           if (!z.email().safeParse(recipientEmail).success) return 0;
+          if (await tx.emailOptOut.findUnique({ where: { email_kind: { email: recipientEmail, kind: "REVIEW_INVITATION" } } })) return 0;
           if (await tx.eventReview.findUnique({ where: { eventId_recipientEmail: { eventId: booking.eventId, recipientEmail } } })) return 0;
           const token = randomBytes(32).toString("base64url");
           const review = await tx.eventReview.create({ data: {
@@ -53,7 +62,7 @@ export async function enqueueDueReviews(now = new Date()) {
           } });
           await tx.mailOutbox.create({ data: { kind: "EVENT_REVIEW", reviewId: review.id,
             requestKey: `event-review:${review.id}`,
-            encryptedMessage: encryptPaymentMail({ to: recipientEmail, ...eventReviewMessage(booking.event.name, accountOrigin(), token) }),
+            encryptedMessage: encryptPaymentMail({ to: recipientEmail, ...eventReviewMessage(booking.event.name, accountOrigin(), token, unsubscribeLink("REVIEW_INVITATION", recipientEmail)) }),
           } });
           return 1;
         }, { isolationLevel: "Serializable" });

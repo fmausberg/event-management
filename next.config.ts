@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
     return [{ source: "/impressum", destination: "https://event-yoga.com/impressum/", permanent: true }];
   },
   async headers() {
-    return ["/tickets", "/booking/manage", "/booking/payment/:path*"].map((source) => ({ source, headers: [
+    return ["/tickets", "/booking/manage", "/booking/payment/:path*", "/email/:path*"].map((source) => ({ source, headers: [
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
       { key: "Cache-Control", value: "private, no-store" },

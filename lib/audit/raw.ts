@@ -11,6 +11,10 @@ WHERE e."End" <= ? AND e.status IN ('PUBLISHED', 'COMPLETED')
 AND coalesce(b."customerEmail", u.email) IS NOT NULL
 AND trim(coalesce(b."customerEmail", u.email)) <> ''
 AND EXISTS (SELECT 1 FROM "Ticket" t WHERE t."bookingId" = b.id AND t."checkedInAt" IS NOT NULL)
+AND b."termsAcceptedAt" IS NOT NULL
+AND EXISTS (SELECT 1 FROM "BookingPrice" p WHERE p."bookingId" = b.id AND p."payableAmountMinor" + p."voucherAmountMinor" > 0)
+AND NOT EXISTS (SELECT 1 FROM "EmailOptOut" o WHERE o.kind = 'REVIEW_INVITATION'
+AND o.email = lower(trim(coalesce(b."customerEmail", u.email))))
 AND NOT EXISTS (SELECT 1 FROM "EventReview" r WHERE r."eventId" = b."eventId"
 AND r."recipientEmail" = lower(trim(coalesce(b."customerEmail", u.email))))
 ORDER BY b."eventId", lower(trim(coalesce(b."customerEmail", u.email))), b.id

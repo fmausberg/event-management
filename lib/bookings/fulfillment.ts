@@ -9,8 +9,8 @@ import { bookingManagementLink } from "./management-token";
 
 /** Only call on the atomic transition to CONFIRMED, never on an already confirmed replay. */
 export async function issueBookingTickets(tx: Prisma.TransactionClient, booking: {
-  id: string; number: number; quantity: number; customerName: string | null; customerEmail: string | null;
-}, event: { name: string; beginsAt: Date | null }, paymentId?: string) {
+  id: string; number: number; quantity: number; customerName: string | null; customerEmail: string | null; termsAcceptedAt?: Date | null;
+}, event: { name: string; beginsAt: Date | null; freeCancellationUntilMinutesBeforeStart?: number | null }, paymentId?: string) {
   if (!booking.customerEmail || !booking.customerName) throw new Error("Missing booking contact");
   const tokens = Array.from({ length: booking.quantity }, () => createTicketToken());
   await tx.ticket.createMany({ data: tokens.map(({ publicTokenHash, encryptedPublicToken }) => ({
@@ -21,5 +21,6 @@ export async function issueBookingTickets(tx: Prisma.TransactionClient, booking:
     customerName: booking.customerName, bookingNumber: booking.number, eventName: event.name,
     beginsAt: event.beginsAt, quantity: booking.quantity, ticketLinks: tokens.map(({ token }) => ticketLink(token)),
     managementLink: bookingManagementLink(booking),
+    contract: booking.termsAcceptedAt ? { freeCancellationMinutes: event.freeCancellationUntilMinutesBeforeStart ?? null } : undefined,
   }) }, paymentId);
 }

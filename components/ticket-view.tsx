@@ -22,7 +22,7 @@ export function TicketView() {
     void load();
     return () => controller.abort();
   }, []);
-  return <main className="mx-auto w-full max-w-xl px-5 py-10">
+  return <main className="mx-auto w-full max-w-xl flex-1 px-5 py-10">
     {ticket ? <><TicketCard ticket={ticket} qrCode={{ value: ticketToken }} />
       <details className="mt-6 rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
         <summary className="cursor-pointer font-medium text-primary-700 dark:text-primary-300">Informationen zur Stornierung</summary>

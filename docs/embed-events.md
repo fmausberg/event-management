@@ -1,7 +1,7 @@
 # Company-Veranstaltungen einbetten
 
 Die öffentliche Übersicht unterstützt `/events/<companySlug>?embed=1`.
-Im Einbettungsmodus wird kein Plattform-Menü angezeigt. Suche, Städtefilter und
+Im Einbettungsmodus werden kein Plattform-Menü und kein Footer angezeigt. Suche, Städtefilter und
 Sortierung bleiben verfügbar. Eventdetails und Buchung öffnen sich in einem
 neuen Tab; damit finden Login und Zahlungen außerhalb des iframe statt.
 

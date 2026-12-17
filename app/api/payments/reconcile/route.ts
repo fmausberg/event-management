@@ -23,6 +23,7 @@ import { cancelAutomaticTrainerReminders, deliverPendingTrainerReminders, enqueu
 
 import { deliverPendingReviews, enqueueDueReviews } from "@/lib/reviews/invitations";
 
+import { deliverPendingMarketingConfirmations } from "@/lib/email-preferences/service";
 import { withAuditContext } from "@/lib/audit/context";
 
 
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
   try { failures += (await deliverEventbritePublications()).failures; } catch { failures++; }
   try { failures += (await deliverPendingEventbriteCapacity()).failures; } catch { failures++; }
 
+  try { failures += (await deliverPendingMarketingConfirmations()).failures; } catch { failures++; }
   let reviews = { queued: 0, delivered: 0 };
 
   try {

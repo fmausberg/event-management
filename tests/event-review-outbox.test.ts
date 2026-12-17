@@ -4,7 +4,7 @@ import { deliverEncryptedMail } from "@/lib/tickets/outbox";
 import { decryptPaymentMail, encryptPaymentMail } from "@/lib/payments/mail";
 import { hashReviewToken } from "@/lib/reviews/token";
 const { db, sendMail } = vi.hoisted(() => ({ sendMail: vi.fn(), db: {
-  $queryRaw: vi.fn(), $transaction: vi.fn(), booking: { findUnique: vi.fn() },
+  emailOptOut: { findUnique: vi.fn() }, $queryRaw: vi.fn(), $transaction: vi.fn(), booking: { findUnique: vi.fn() },
   eventReview: { findUnique: vi.fn(), create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
   mailOutbox: { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
 } }));
@@ -13,18 +13,19 @@ vi.mock("@/lib/db/prisma", () => ({ getPrisma: () => db }));
 vi.mock("@/lib/mail", () => ({ sendMail }));
 vi.mock("@/lib/auth/verification", () => ({ accountOrigin: () => "https://example.com" }));
 let job: { id: string; lockToken: string | null; lockedUntil: Date | null; sentAt: Date | null; cancelledAt: Date | null; attempts: number; availableAt: Date; encryptedMessage: string | null };
-let review: { expiresAt: Date; submittedAt: Date | null; event: { endsAt: Date | null; status: string }; ticket: { checkedInAt: Date | null } };
+let review: { recipientEmail: string; expiresAt: Date; submittedAt: Date | null; event: { endsAt: Date | null; status: string }; ticket: { checkedInAt: Date | null } };
 beforeEach(() => {
   vi.resetAllMocks(); vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));
   vi.stubEnv("AUTH_SECRET", "review-outbox-test"); vi.spyOn(console, "error").mockImplementation(() => {});
   db.$transaction.mockImplementation(fn => fn(db));
   db.$queryRaw.mockResolvedValueOnce([{ id: "booking" }]).mockResolvedValue([]);
   db.booking.findUnique.mockResolvedValue({ id: "booking", eventId: "event", customerEmail: " Person@Example.com ", user: null,
+    termsAcceptedAt: new Date(1), price: { payableAmountMinor: 1000, voucherAmountMinor: 0 },
     event: { endsAt: new Date(1), status: "COMPLETED", name: "Yoga" }, tickets: [{ id: "ticket" }] });
   db.eventReview.findUnique.mockResolvedValue(null); db.eventReview.create.mockResolvedValue({ id: "review" });
   job = { id: "mail", lockToken: null, lockedUntil: null, sentAt: null, cancelledAt: null, attempts: 0, availableAt: new Date(),
     encryptedMessage: encryptPaymentMail({ to: "person@example.com", subject: "Bewertung", text: "secret-link" }) };
-  review = { expiresAt: new Date(Date.now() + 60000), submittedAt: null, event: { endsAt: new Date(1), status: "COMPLETED" }, ticket: { checkedInAt: new Date(1) } };
+  review = { recipientEmail: "person@example.com", expiresAt: new Date(Date.now() + 60000), submittedAt: null, event: { endsAt: new Date(1), status: "COMPLETED" }, ticket: { checkedInAt: new Date(1) } };
   db.eventReview.findFirst.mockImplementation(async () => review);
   db.mailOutbox.findFirst.mockImplementation(async () => ({ ...job }));
   db.mailOutbox.findMany.mockResolvedValue([{ id: "mail" }]);
@@ -51,6 +52,22 @@ it("atomically queues one normalized recipient, stores only hash and encrypted p
   expect(outbox.encryptedMessage).not.toContain(secret);
   expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
 });
+it("skips unsubscribed recipients, free bookings and bookings outside the public form", async () => {
+  const booking = await db.booking.findUnique();
+  db.emailOptOut.findUnique.mockResolvedValueOnce({ id: "opt-out" });
+  expect((await enqueueDueReviews()).queued).toBe(0);
+  for (const change of [{ termsAcceptedAt: null }, { price: null }, { price: { payableAmountMinor: 0, voucherAmountMinor: 0 } }]) {
+    db.$queryRaw.mockResolvedValueOnce([{ id: "booking" }]);
+    db.booking.findUnique.mockResolvedValueOnce({ ...booking, ...change });
+    expect((await enqueueDueReviews()).queued).toBe(0);
+  }
+  expect(db.mailOutbox.create).not.toHaveBeenCalled();
+});
+it("cancels a queued invitation when the recipient unsubscribed in the meantime", async () => {
+  db.emailOptOut.findUnique.mockResolvedValue({ id: "opt-out" });
+  await deliverPendingReviews();
+  expect(sendMail).not.toHaveBeenCalled(); expect(job.cancelledAt).toBeInstanceOf(Date);
+});
 it("does not duplicate an existing event/recipient invitation on another booking", async () => {
   db.eventReview.findUnique.mockResolvedValue({ id: "review" });
   expect((await enqueueDueReviews()).queued).toBe(0);
@@ -66,7 +83,7 @@ it("does not enqueue future events or tickets without check-in", async () => {
 });
 it("skips invalid legacy addresses and continues to later candidates", async () => {
   db.$queryRaw.mockReset().mockResolvedValueOnce([{ id: "bad" }]).mockResolvedValueOnce([{ id: "good" }]).mockResolvedValue([]);
-  db.booking.findUnique.mockResolvedValueOnce({ tickets: [{ id: "ticket" }], event: { endsAt: new Date(1), status: "COMPLETED" }, customerEmail: "invalid" });
+  db.booking.findUnique.mockResolvedValueOnce({ tickets: [{ id: "ticket" }], event: { endsAt: new Date(1), status: "COMPLETED" }, customerEmail: "invalid", termsAcceptedAt: new Date(1), price: { payableAmountMinor: 1000, voucherAmountMinor: 0 } });
   expect((await enqueueDueReviews()).queued).toBe(1);
   expect(db.$queryRaw).toHaveBeenCalledTimes(3);
 });

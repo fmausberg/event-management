@@ -44,6 +44,7 @@ it("renders the embedded listing without menus and opens event links outside the
  findMany.mockResolvedValue([{ id: "event-1", maxSeats: 10, name: "Yoga", shortdescription: null, beginsAt: new Date("2026-10-16T08:00:00Z"), ticketPrice: { toFixed: () => "19.50" }, currency: "EUR", company: { name: "Veranstaltung Yoga", slug: "event-yoga" }, venue: null, eventSeries: null }]);
  const html = renderToStaticMarkup(await CompanyPage({ params: Promise.resolve({ companySlug: "event-yoga" }), searchParams: Promise.resolve({ embed: "1" }) }));
  expect(html).not.toContain("Öffentliches Menü"); expect(html).not.toContain("min-h-dvh");
+ expect(html).not.toContain("<footer");
  expect(html).toContain("Alle Städte"); expect(html).not.toContain("Entdecke dein nächstes Erlebnis.");
  expect(html.match(/target="_blank"/g)).toHaveLength(2);
  expect(html.match(/rel="noopener noreferrer"/g)).toHaveLength(2);
@@ -56,6 +57,7 @@ it("preserves embed mode on the retry link", async () => {
 it("renders cards, prices, dates, links and the requested menu", async () => {
  findMany.mockResolvedValue([{ id: "event-1", maxSeats: 10, name: "Yoga", shortdescription: "Entspannung", beginsAt: new Date("2026-10-16T08:00:00Z"), ticketPrice: { toFixed: () => "19.50" }, currency: "EUR", company: { name: "Studio", slug: "studio" }, venue: { name: "Saal", city: "Berlin" }, eventSeries: { imageUrl: null } }]);
  const html = renderToStaticMarkup(await Page());
+ for (const path of ["impressum", "datenschutz", "agbs"]) expect(html).toContain(`href="https://event-yoga.com/${path}/"`);
  expect(html).toContain("Yoga"); expect(html).toContain("19,50"); expect(html).toContain("Fr., 16.10.2026, 10:00");
  expect(html).toContain('href="/events/studio/event-1"');
  for (const label of ["Login", "Registrieren", "Information"]) expect(html).toContain(label);

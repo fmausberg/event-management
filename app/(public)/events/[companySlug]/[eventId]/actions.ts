@@ -30,6 +30,8 @@ import { consumeAuthAttempt } from "@/lib/auth/rate-limit";
 
 import { createBookingConfirmationToken, readBookingToken } from "@/lib/bookings/public-token";
 
+import { requestMarketingConsent } from "@/lib/email-preferences/service";
+import { TERMS_VERSION } from "@/lib/legal";
 import { TicketCodeError } from "@/lib/tickets/code-encryption";
 
 import { deliverTicketMail } from "@/lib/tickets/outbox";
@@ -102,6 +104,8 @@ export async function bookPublicEvent(slug: string, eventId: string, _previous: 
 
   if (!parsed.success) return { message: parsed.error.issues[0].message };
 
+  if (form.get("termsAccepted") !== "yes") return { message: "Bitte akzeptiere die AGB, um zu buchen." };
+  const termsAcceptedAt = new Date();
   if (form.getAll("code").length > 1) return { message: "Pro Buchung ist nur ein Gutscheincode erlaubt." };
 
   const token = readBookingToken(form.get("token"));
@@ -134,7 +138,7 @@ export async function bookPublicEvent(slug: string, eventId: string, _previous: 
 
           const event = await tx.event.findFirst({ where: { id: eventId, company: { slug } }, select: {
 
-            id: true, companyId: true, name: true, status: true, beginsAt: true, maxSeats: true, ticketPrice: true, currency: true,
+            id: true, companyId: true, name: true, status: true, beginsAt: true, maxSeats: true, ticketPrice: true, currency: true, freeCancellationUntilMinutesBeforeStart: true,
 
             company: { select: { stripeAccountId: true, stripeChargesEnabled: true, stripePayoutsEnabled: true } },
 
@@ -190,7 +194,8 @@ export async function bookPublicEvent(slug: string, eventId: string, _previous: 
 
             customerEmail: parsed.data.email, quantity: parsed.data.quantity, status: "PENDING_PAYMENT",
 
-            reservedUntil: new Date(expiresAt * 1000), platform: null, origin: "PLATFORM", externalBookingId: null }, select: { number: true } });
+            reservedUntil: new Date(expiresAt * 1000), platform: null, origin: "PLATFORM", externalBookingId: null, termsAcceptedAt, termsVersion: TERMS_VERSION }, select: { number: true } });
+          if (form.get("marketingConsent") === "yes") await requestMarketingConsent(tx, parsed.data.email, "BOOKING");
 
           let amount: number;
 
@@ -250,7 +255,7 @@ export async function bookPublicEvent(slug: string, eventId: string, _previous: 
 
           const mail = await issueBookingTickets(tx, { id: token.id, number: booking.number, quantity: parsed.data.quantity,
 
-            customerName: parsed.data.name, customerEmail: parsed.data.email }, event);
+            customerName: parsed.data.name, customerEmail: parsed.data.email, termsAcceptedAt }, event);
 
           return { success: true, number: booking.number, message: "Deine Buchung wurde bestätigt.", initialMailId: mail.id };
 

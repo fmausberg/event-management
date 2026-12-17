@@ -24,7 +24,7 @@ type DeliveryWhere = {
 
 };
 
-function deliveryStore(tx: Prisma.TransactionClient, kind: "ticket" | "review" | "company" | "trainerConfirmation" | "venueConfirmation") {
+function deliveryStore(tx: Prisma.TransactionClient, kind: "ticket" | "review" | "company" | "trainerConfirmation" | "venueConfirmation" | "marketing") {
 
   return {
 
@@ -32,13 +32,13 @@ function deliveryStore(tx: Prisma.TransactionClient, kind: "ticket" | "review" |
 
       ? tx.ticketMail.updateMany(args)
 
-      : tx.mailOutbox.updateMany({ ...args, where: { ...args.where, kind: kind === "company" ? "COMPANY_NOTIFICATION" : kind === "trainerConfirmation" ? "TRAINER_CONFIRMATION" : kind === "venueConfirmation" ? "VENUE_CONFIRMATION" : "EVENT_REVIEW", cancelledAt: null } }),
+      : tx.mailOutbox.updateMany({ ...args, where: { ...args.where, kind: kind === "marketing" ? "MARKETING_CONFIRMATION" : kind === "company" ? "COMPANY_NOTIFICATION" : kind === "trainerConfirmation" ? "TRAINER_CONFIRMATION" : kind === "venueConfirmation" ? "VENUE_CONFIRMATION" : "EVENT_REVIEW", cancelledAt: null } }),
 
     findFirst: (args: { where: DeliveryWhere }) => kind === "ticket"
 
       ? tx.ticketMail.findFirst(args)
 
-      : tx.mailOutbox.findFirst({ where: { ...args.where, kind: kind === "company" ? "COMPANY_NOTIFICATION" : kind === "trainerConfirmation" ? "TRAINER_CONFIRMATION" : kind === "venueConfirmation" ? "VENUE_CONFIRMATION" : "EVENT_REVIEW", cancelledAt: null } }),
+      : tx.mailOutbox.findFirst({ where: { ...args.where, kind: kind === "marketing" ? "MARKETING_CONFIRMATION" : kind === "company" ? "COMPANY_NOTIFICATION" : kind === "trainerConfirmation" ? "TRAINER_CONFIRMATION" : kind === "venueConfirmation" ? "VENUE_CONFIRMATION" : "EVENT_REVIEW", cancelledAt: null } }),
 
   };
 
@@ -90,7 +90,7 @@ export async function deliverTicketMail(id: string) {
 
 /** Shared encrypted-payload delivery, retry and fencing for tickets, reviews and Company notifications. */
 
-export async function deliverEncryptedMail(id: string, kind: "ticket" | "review" | "company" | "trainerConfirmation" | "venueConfirmation") {
+export async function deliverEncryptedMail(id: string, kind: "ticket" | "review" | "company" | "trainerConfirmation" | "venueConfirmation" | "marketing") {
 
   const db = getPrisma();
 
@@ -124,7 +124,8 @@ export async function deliverEncryptedMail(id: string, kind: "ticket" | "review"
 
       const review = await db.eventReview.findFirst({ where: { mail: { is: { id } } }, include: { event: true, ticket: true } });
 
-      if (!review || review.expiresAt <= now || review.submittedAt) {
+      const optedOut = review && await db.emailOptOut.findUnique({ where: { email_kind: { email: review.recipientEmail, kind: "REVIEW_INVITATION" } }, select: { id: true } });
+      if (!review || optedOut || review.expiresAt <= now || review.submittedAt) {
 
         await db.mailOutbox.updateMany({ where: { id, lockToken, sentAt: null }, data: { cancelledAt: now, encryptedMessage: null, lockToken: null, lockedUntil: null } });
 
@@ -163,6 +164,13 @@ export async function deliverEncryptedMail(id: string, kind: "ticket" | "review"
         return false;
       }
       Object.assign(message, current);
+    }
+
+    if (kind === "marketing" && !await db.marketingConsent.findFirst({ where: {
+      id: mail.requestKey.replace(/^marketing-confirmation:/, ""), status: "PENDING", confirmExpiresAt: { gt: now },
+    }, select: { id: true } })) {
+      await db.mailOutbox.updateMany({ where: { id, lockToken, sentAt: null }, data: { cancelledAt: now, encryptedMessage: null, lockToken: null, lockedUntil: null } });
+      return false;
     }
 
     if (kind === "company" && !await mayDeliverCompanyMessage(db, message)) {

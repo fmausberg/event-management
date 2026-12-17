@@ -1,4 +1,5 @@
 "use client";
+import { PrivacyNotice } from "@/components/legal-links";
 import { UnsavedChangesForm } from "@/components/unsaved-changes";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -112,6 +113,7 @@ export function ReviewForm() {
         <button type="submit" disabled={busy || unsavedRatings.length > 0 || !review.overallRating} className={button}>Bewertung absenden</button>
       </div>
       <p className="text-sm text-zinc-500">Nur „Bewertung absenden“ schließt die Bewertung ab und sperrt weitere Änderungen.</p>
+      <PrivacyNotice />
     </UnsavedChangesForm>
   </>;
 }

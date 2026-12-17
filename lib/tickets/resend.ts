@@ -30,8 +30,8 @@ async function queueResend(access: Access, requestId: string): Promise<TicketMai
             where: owner ? { userId: actorId, tickets: { some: { id: access.ticketId } } } : {
               id: access.bookingId, eventId: access.eventId, event: { company: { slug: access.companySlug } },
             },
-            select: { id: true, number: true, status: true, customerName: true, customerEmail: true,
-              event: { select: { companyId: true, status: true, name: true, beginsAt: true } },
+            select: { id: true, number: true, status: true, customerName: true, customerEmail: true, termsAcceptedAt: true,
+              event: { select: { companyId: true, status: true, name: true, beginsAt: true, freeCancellationUntilMinutesBeforeStart: true } },
               tickets: { where: usableTicketWhere, orderBy: { number: "asc" }, select: { publicTokenHash: true, encryptedPublicToken: true } },
             },
           });
@@ -56,6 +56,7 @@ async function queueResend(access: Access, requestId: string): Promise<TicketMai
             customerName: booking.customerName ?? "", bookingNumber: booking.number, eventName: booking.event.name,
             beginsAt: booking.event.beginsAt, quantity: ticketLinks.length, ticketLinks,
             managementLink: bookingManagementLink(booking),
+            contract: booking.termsAcceptedAt ? { freeCancellationMinutes: booking.event.freeCancellationUntilMinutesBeforeStart } : undefined,
           }) });
           const job = await tx.ticketMail.create({ data: { requestKey, bookingId: booking.id, requestedById: actorId, encryptedMessage }, select: { id: true } });
           return { created: true, bookingId: booking.id, jobId: job.id, sent: false };

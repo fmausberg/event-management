@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { resendReviewInvitation } from "@/lib/reviews/resend";
 const { db, access, deliver } = vi.hoisted(() => ({ access: vi.fn(), deliver: vi.fn(), db: {
-  $transaction: vi.fn(), companyMembership: { findUnique: vi.fn() }, ticket: { findFirst: vi.fn() },
+  emailOptOut: { findUnique: vi.fn() }, $transaction: vi.fn(), companyMembership: { findUnique: vi.fn() }, ticket: { findFirst: vi.fn() },
   eventReview: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   eventReviewResendToken: { findUnique: vi.fn(), create: vi.fn() }, mailOutbox: { findUnique: vi.fn(), upsert: vi.fn() },
 } }));
@@ -13,11 +13,11 @@ vi.mock("@/lib/payments/mail", () => ({ encryptPaymentMail: () => "encrypted" })
 vi.mock("@/lib/auth/verification", () => ({ accountOrigin: () => "https://example.com" }));
 const requestId = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
-  vi.resetAllMocks();
+  vi.resetAllMocks(); vi.stubEnv("AUTH_SECRET", "review-resend-test");
   access.mockResolvedValue({ actor: "actor", company: { id: "company" } });
   db.companyMembership.findUnique.mockResolvedValue({ role: "COMPANY_USER", status: "ACTIVE" });
   db.$transaction.mockImplementation(fn => fn(db));
-  db.ticket.findFirst.mockResolvedValue({ id: "ticket", checkedInAt: new Date(1), booking: { id: "booking", customerEmail: " USER@example.com ", event: { name: "Yoga", endsAt: new Date(1), status: "COMPLETED" } } });
+  db.ticket.findFirst.mockResolvedValue({ id: "ticket", checkedInAt: new Date(1), booking: { id: "booking", customerEmail: " USER@example.com ", termsAcceptedAt: new Date(1), price: { payableAmountMinor: 1000, voucherAmountMinor: 0 }, event: { name: "Yoga", endsAt: new Date(1), status: "COMPLETED" } } });
   db.eventReview.findUnique.mockResolvedValue({ id: "review", status: "PROVISIONAL", overallRating: 4 });
   db.eventReview.create.mockResolvedValue({ id: "review" });
   db.eventReviewResendToken.findUnique.mockResolvedValue(null);
@@ -65,6 +65,11 @@ it("blocks unredeemed tickets and events that have not ended", async () => {
   expect((await resendReviewInvitation("yoga", "event", "ticket", requestId)).queued).toBeFalsy();
   db.ticket.findFirst.mockResolvedValueOnce({ checkedInAt: new Date(), booking: { event: { status: "PUBLISHED", endsAt: new Date(Date.now() + 60000) } } });
   expect((await resendReviewInvitation("yoga", "event", "ticket", requestId)).queued).toBeFalsy();
+  expect(db.mailOutbox.upsert).not.toHaveBeenCalled();
+});
+it("respects an unsubscribed recipient", async () => {
+  db.emailOptOut.findUnique.mockResolvedValue({ id: "opt-out" });
+  expect((await resendReviewInvitation("yoga", "event", "ticket", requestId)).message).toContain("abgemeldet");
   expect(db.mailOutbox.upsert).not.toHaveBeenCalled();
 });
 it("retains the queued job when immediate SMTP delivery fails", async () => {

@@ -52,6 +52,7 @@ CLI und Anwendung sollen dieselbe Ziel-Datenbank verwenden.
 | Versandkopien im Gesendet-Ordner | [IMAP-Archivierung](docs/mail-sent-archive.md) |
 | Ticketcodes, Verschlüsselung und Schlüsselrotation | [Ticketcodes](docs/ticket-codes.md) |
 | Versandaufträge und automatische Wiederholungen | [Ticket-Outbox](docs/ticket-outbox.md) |
+| AGB-Zustimmung, Marketing-Einwilligung und Abmeldung | [Einwilligungen](docs/privacy-consents.md) |
 | Öffentliche Eventlisten einbetten | [Einbettung](docs/embed-events.md) |
 | Kapazität und externe Eventplattformen | [Integrationen](docs/integrations.md) |
 
